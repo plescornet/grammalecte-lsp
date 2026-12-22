@@ -1,11 +1,17 @@
 """Markup scraping with offset preservation.
 
-The core strategy: replace ignored markup elements with spaces of the SAME
-length, so that offsets in the scraped text map 1:1 to offsets in the
-original document. No offset mapping table needed.
+Two strategies for handling markup elements:
 
-For elements where content should be preserved (e.g. link text in Markdown),
-only the markup syntax is blanked out, not the content.
+1. **IGNORE** — replace with spaces of the same length. Used for elements
+   that are not part of the sentence flow (code blocks, URLs, images).
+
+2. **DUMMY** — replace with a language-aware dummy word (e.g. "Jimmy-0" for
+   French, inspired by ltex-ls) padded with spaces to preserve length.
+   Used for elements that act as words in the sentence (inline code, math).
+   This preserves grammatical structure for the checker.
+
+In both cases, the scraped text has the SAME length as the original,
+so offsets map 1:1 — no offset mapping table needed.
 """
 
 from __future__ import annotations
@@ -19,8 +25,49 @@ class ScrapedAction(Enum):
     """How to handle a markup element."""
 
     DEFAULT = "default"  # Keep content, blank markup syntax
-    IGNORE = "ignore"  # Blank everything (markup + content)
+    IGNORE = "ignore"  # Blank everything with spaces (markup + content)
     DUMMY = "dummy"  # Replace with a dummy word (preserves sentence flow)
+
+
+class DummyGenerator:
+    """Generates language-aware dummy words, inspired by ltex-ls.
+
+    ltex-ls uses "Jimmy-N" for French, "Dummy-N" for English, etc.
+    Dummy words are proper nouns that don't trigger grammar rules.
+    """
+
+    def __init__(self, language: str = "fr") -> None:
+        self.language = language.lower()
+        self._counter = 0
+
+    def reset(self) -> None:
+        """Reset the counter (call before each document scrape)."""
+        self._counter = 0
+
+    def generate(self, plural: bool = False, vowel: bool = False) -> str:
+        """Generate the next dummy word.
+
+        Args:
+            plural: If True, generate a plural form (for plural contexts).
+            vowel: If True, generate a vowel-starting form (for elision
+                   contexts like "l'" in French).
+        """
+        n = self._counter
+        self._counter += 1
+
+        if self.language == "fr":
+            if plural:
+                return f"Jimmys-{n}"
+            if vowel:
+                return f"Ina-{n}"
+            return f"Jimmy-{n}"
+
+        # Default (English-style)
+        if plural:
+            return f"Dummies{n}"
+        if vowel:
+            return f"Ina{n}"
+        return f"Dummy{n}"
 
 
 @dataclass
@@ -53,7 +100,8 @@ class ScrapedDocument:
         """Check if a range overlaps with ANY scraped range.
 
         Used to filter errors caused by blanking artifacts (e.g. Grammalecte
-        flagging the spaces we inserted as 'surnumerary spaces').
+        flagging the spaces we inserted as 'surnumerary spaces', or flagging
+        dummy words as unknown words).
         """
         for r in self.ranges:
             if start < r.end and end > r.start:
@@ -63,6 +111,9 @@ class ScrapedDocument:
 
 class BaseScraper:
     """Base class for document scrapers."""
+
+    def __init__(self, language: str = "fr") -> None:
+        self.dummy_generator = DummyGenerator(language)
 
     def scrape(self, text: str) -> ScrapedDocument:
         """Scrape a document, returning a ScrapedDocument.
@@ -78,7 +129,12 @@ class BaseScraper:
 
     @staticmethod
     def _blank_with_dummy(text: str, start: int, end: int, dummy: str) -> str:
-        """Replace a range with a dummy word padded with spaces."""
+        """Replace a range with a dummy word padded with spaces.
+
+        The dummy word is placed at the start of the range, followed by
+        spaces to fill the remaining length. If the dummy is longer than
+        the range, it is truncated.
+        """
         length = end - start
         if len(dummy) >= length:
             replacement = dummy[:length]

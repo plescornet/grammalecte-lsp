@@ -68,7 +68,8 @@ class GrammalecteLanguageServer(LanguageServer):
         lang = language_id.lower()
         if lang not in self._scrapers:
             scraper_cls = SCRAPERS.get(lang, PlainTextScraper)
-            self._scrapers[lang] = scraper_cls()
+            doc_language = self._config.get("language", "fr")
+            self._scrapers[lang] = scraper_cls(language=doc_language)
         return self._scrapers[lang]
 
     def _offset_to_position(self, text: str, offset: int) -> Position:

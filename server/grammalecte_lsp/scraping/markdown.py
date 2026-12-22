@@ -1,46 +1,62 @@
-"""Markdown scraper: blanks out code blocks, URLs, HTML tags, etc.
+"""Markdown scraper: handles code blocks, math, URLs, HTML tags, etc.
 
 Uses regex-based parsing for speed. The scraped text preserves the exact
 length of the original, so offsets map 1:1.
+
+Strategy (inspired by ltex-ls):
+- Block-level elements (code blocks, images, front matter) → IGNORE (spaces)
+- Inline elements that act as words (inline code, inline math) → DUMMY
+  (language-aware dummy word like "Jimmy-0", padded with spaces)
+- Markup syntax around preserved content (link URLs, HTML tags) → IGNORE
 """
 
 from __future__ import annotations
 
 import re
+from typing import Optional
 
-from .base import BaseScraper, ScrapedAction, ScrapedDocument, ScrapedRange
+from .base import (
+    BaseScraper,
+    ScrapedAction,
+    ScrapedDocument,
+    ScrapedRange,
+)
 
 
 class MarkdownScraper(BaseScraper):
     """Scraper for Markdown documents.
 
     Handles:
-    - Fenced code blocks (``` ... ``` and ~~~ ... ~~~)
-    - Indented code blocks (4+ spaces or tab)
-    - Inline code (`...`)
-    - Link URLs [text](url) — keeps text, blanks URL
-    - Images ![alt](url) — blanks entirely
-    - Reference definitions [ref]: url — blanks entirely
-    - HTML tags <...> — blanks tag, keeps content
-    - YAML front matter (--- ... ---) — blanks entirely
+    - Fenced code blocks (``` ... ``` and ~~~ ... ~~~) → IGNORE
+    - Indented code blocks (4+ spaces or tab) → IGNORE
+    - Inline math $...$ → DUMMY
+    - Display math $$...$$ → IGNORE (block-level)
+    - Inline code (`...`) → DUMMY
+    - Link URLs [text](url) — keeps text, blanks URL → IGNORE
+    - Images ![alt](url) — blanks entirely → IGNORE
+    - Reference definitions [ref]: url — blanks entirely → IGNORE
+    - HTML tags <...> — blanks tag, keeps content → IGNORE
+    - HTML comments <!-- ... --> → IGNORE
+    - YAML front matter (--- ... ---) — blanks entirely → IGNORE
     """
 
-    def __init__(self, config: Optional[dict] = None) -> None:
+    def __init__(self, config: Optional[dict] = None, language: str = "fr") -> None:
+        super().__init__(language=language)
         self.config = config or {}
-        self._dummy_counter = 0
-
-    def _next_dummy(self) -> str:
-        self._dummy_counter += 1
-        return f"Dummy{self._dummy_counter}"
 
     def scrape(self, text: str) -> ScrapedDocument:
+        self.dummy_generator.reset()
         result = ScrapedDocument(original_text=text, scraped_text=text)
         scraped = text
 
-        # Order matters: process largest structures first
+        # Order matters: process largest structures first.
+        # Math before inline code (math can contain backticks).
+        # Code blocks before math (code blocks can contain $).
         scraped = self._scrape_front_matter(scraped, result)
         scraped = self._scrape_fenced_code_blocks(scraped, result)
         scraped = self._scrape_indented_code_blocks(scraped, result)
+        scraped = self._scrape_display_math(scraped, result)
+        scraped = self._scrape_inline_math(scraped, result)
         scraped = self._scrape_inline_code(scraped, result)
         scraped = self._scrape_images(scraped, result)
         scraped = self._scrape_link_urls(scraped, result)
@@ -125,22 +141,19 @@ class MarkdownScraper(BaseScraper):
             is_blank = not line.strip()
 
             if is_indented and not in_block:
-                # Check if previous line is blank or start of doc
                 if i == 0 or not lines[i - 1].strip():
                     in_block = True
                     block_start = i
             elif in_block:
                 if is_blank:
-                    # Blank line might be part of the block, look ahead
                     j = i + 1
                     while j < len(lines) and not lines[j].strip():
                         j += 1
                     if j < len(lines) and (
                         lines[j].startswith("    ") or lines[j].startswith("\t")
                     ):
-                        i = j - 1  # Continue block
+                        i = j - 1
                     else:
-                        # End of block
                         self._blank_line_range(
                             result_lines, lines, offsets, block_start, i, result
                         )
@@ -183,18 +196,71 @@ class MarkdownScraper(BaseScraper):
             ScrapedRange(start_offset, end_offset, ScrapedAction.IGNORE, "code_block_indented")
         )
 
-    def _scrape_inline_code(self, text: str, result: ScrapedDocument) -> str:
-        """Blank inline code (`...`)."""
-        pattern = re.compile(r"`+[^`\n]+`+")
+    def _scrape_display_math(
+        self, text: str, result: ScrapedDocument
+    ) -> str:
+        """Blank display math ($$ ... $$). Block-level, treated as IGNORE."""
+        pattern = re.compile(r"\$\$.*?\$\$", re.DOTALL)
 
         def replace(match: re.Match) -> str:
             start, end = match.span()
             result.ranges.append(
-                ScrapedRange(start, end, ScrapedAction.IGNORE, "code_inline")
+                ScrapedRange(start, end, ScrapedAction.IGNORE, "math_display")
             )
             return " " * (end - start)
 
         return pattern.sub(replace, text)
+
+    def _scrape_inline_math(
+        self, text: str, result: ScrapedDocument
+    ) -> str:
+        """Replace inline math ($ ... $) with a dummy word.
+
+        Inline math acts as a noun in the sentence flow, so we use a dummy
+        word (e.g. "Jimmy-0") to preserve grammatical structure.
+        """
+        # Match $...$ but not $$...$$ (already processed) and not escaped \$
+        pattern = re.compile(r"(?<!\$)\$(?!\$)(?:[^$\n\\]|\\.)+?\$(?!\$)")
+
+        def replace(match: re.Match) -> str:
+            start, end = match.span()
+            dummy = self.dummy_generator.generate()
+            result.ranges.append(
+                ScrapedRange(start, end, ScrapedAction.DUMMY, "math_inline")
+            )
+            return self._dummy_replacement(end - start, dummy)
+
+        return pattern.sub(replace, text)
+
+    def _scrape_inline_code(self, text: str, result: ScrapedDocument) -> str:
+        """Replace inline code (`...`) with a dummy word.
+
+        Inline code often acts as a noun in the sentence (e.g. "Dans la
+        fonction `get_arbre`, ..."), so we use a dummy word to preserve
+        grammatical structure.
+        """
+        pattern = re.compile(r"`+[^`\n]+`+")
+
+        def replace(match: re.Match) -> str:
+            start, end = match.span()
+            dummy = self.dummy_generator.generate()
+            result.ranges.append(
+                ScrapedRange(start, end, ScrapedAction.DUMMY, "code_inline")
+            )
+            return self._dummy_replacement(end - start, dummy)
+
+        return pattern.sub(replace, text)
+
+    @staticmethod
+    def _dummy_replacement(length: int, dummy: str) -> str:
+        """Build a dummy word padded with spaces to fill `length` chars.
+
+        Used inside re.sub() callbacks where we return only the replacement
+        string (not the full text).
+        """
+        if len(dummy) >= length:
+            return dummy[:length]
+        return dummy + " " * (length - len(dummy))
 
     def _scrape_images(self, text: str, result: ScrapedDocument) -> str:
         """Blank images ![alt](url) entirely."""
@@ -214,18 +280,12 @@ class MarkdownScraper(BaseScraper):
         pattern = re.compile(r"(\[[^\]]*\])\(([^)]*)\)")
 
         def replace(match: re.Match) -> str:
-            full_start, full_end = match.span()
-            # Group 2 is the URL part (including parens)
             url_start = match.start(2) - 1  # Include opening paren
             url_end = match.end(2) + 1  # Include closing paren
             result.ranges.append(
                 ScrapedRange(url_start, url_end, ScrapedAction.IGNORE, "link_url")
             )
-            # Replace only the URL part with spaces
-            return (
-                match.group(1)
-                + " " * (url_end - url_start)
-            )
+            return match.group(1) + " " * (url_end - url_start)
 
         return pattern.sub(replace, text)
 
