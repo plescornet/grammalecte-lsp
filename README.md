@@ -2,13 +2,133 @@
 
 # grammalecte-lsp
 
-LSP server for French grammar and spelling checking with [Grammalecte](https://grammalecte.net), designed as a replacement for LanguageTool/ltex in [Zed](https://zed.dev).
+French grammar and spelling checking for [Zed](https://zed.dev), powered by [Grammalecte](https://grammalecte.net). Designed as a lightweight alternative to LanguageTool/ltex for French text.
 
-## Status: POC (Step 1)
+**Version 0.1.1** — Plain text & Markdown support. LaTeX planned.
 
-- **Plain text** support: full
-- **Markdown** support: code blocks (fenced + indented), inline code, link URLs, images, HTML tags/comments, front matter, reference definitions are scraped (ignored)
-- **LaTeX** support: planned for step 2 (ignore/dummy rules for commands and environments, inspired by ltex)
+## Features
+
+- **Plain text** — full grammar and spelling checking
+- **Markdown** — smart scraping: code blocks, inline code, math (`$...$`), tables, links, images, HTML, front matter are handled without false positives
+- **Table cells** — each cell is checked independently (no cross-cell interference)
+- **Quick fixes** — apply Grammalecte suggestions, add words to dictionary, disable rules
+- **Persistent config** — dictionary and disabled rules persist across sessions via external files (ltex-ls-plus pattern)
+- **Dummy words** — inline code and math replaced by language-aware placeholders (`Jimmy-0` in French) to preserve sentence structure
+
+## Quick Start (build from source)
+
+### Prerequisites
+
+- Python 3.10+
+- Rust with `wasm32-wasip2` target
+- [Zed](https://zed.dev) editor
+
+### 1. Install the LSP server
+
+```bash
+# From PyPI (when published)
+pip install grammalecte-lsp
+
+# Or from source
+git clone https://github.com/plescornet/grammalecte-lsp.git
+cd grammalecte-lsp/server
+pip install -e .
+```
+
+[Grammalecte](https://grammalecte.net) is auto-downloaded on first use.
+
+### 2. Build the Zed extension
+
+```bash
+cd extension
+rustup target add wasm32-wasip2
+cargo build --release --target wasm32-wasip2
+```
+
+### 3. Install in Zed
+
+**Native Zed:**
+```bash
+mkdir -p ~/.config/zed/extensions/installed/grammalecte
+cp extension/extension.toml ~/.config/zed/extensions/installed/grammalecte/
+cp extension/target/wasm32-wasip2/release/grammalecte_lsp.wasm \
+   ~/.config/zed/extensions/installed/grammalecte/extension.wasm
+```
+
+**Zed Flatpak:**
+```bash
+ZED_DIR="~/.var/app/dev.zed.Zed/data/zed/extensions/installed/grammalecte"
+mkdir -p "$ZED_DIR"
+cp extension/extension.toml "$ZED_DIR/"
+cp extension/target/wasm32-wasip2/release/grammalecte_lsp.wasm "$ZED_DIR/extension.wasm"
+
+# Also install Python packages in the Flatpak sandbox:
+flatpak run --command=sh dev.zed.Zed -c "pip3 install --user --break-system-packages -e ~/path/to/grammalecte-lsp/server"
+```
+
+Restart Zed. Open a `.md` or `.txt` file — diagnostics appear automatically.
+
+### Using the install script
+
+```bash
+./scripts/install.sh            # Native Zed
+./scripts/install.sh --flatpak  # Flatpak Zed
+```
+
+## Configuration
+
+All rules are **enabled by default**. Add config to Zed's `settings.json` to customize:
+
+```json
+{
+  "lsp": {
+    "grammalecte-lsp": {
+      "settings": {
+        "grammalecte": {
+          "options": {
+            "nbsp": false
+          },
+          "dictionary": ["VHDL", "CQFD"],
+          "externalFiles": {
+            "dictionary": ["./project-words.txt"]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+Changes apply immediately — open documents are re-checked automatically.
+
+### Quick fixes
+
+Right-click on a diagnostic (or `Ctrl+.`):
+
+| Action | Description |
+|--------|-------------|
+| **Remplacer par « ... »** | Apply a Grammalecte suggestion |
+| **Ajouter au dictionnaire** | Persist word to `~/.config/grammalecte/dictionary.txt` |
+| **Désactiver la règle** | Persist rule ID to `~/.config/grammalecte/disabled_rules.txt` |
+
+### External files (persistence)
+
+Quick fixes persist to external text files (ltex-ls-plus pattern):
+
+- `~/.config/grammalecte/dictionary.txt` — one word per line
+- `~/.config/grammalecte/disabled_rules.txt` — one rule ID per line
+
+Override paths via `externalFiles` in settings. Project-local paths (e.g. `./project-words.txt`) can be committed to git for team sharing.
+
+### Grammalecte options
+
+| Group | Options |
+|-------|---------|
+| `basic` | `typo`, `apos`, `esp`, `nbsp`, `tu`, `maj`, `num`, `virg`, `unit`, `nf`, `liga`, `mapos`, `chim`, `ocr` |
+| `gramm` | `conf`, `sgpl`, `gn` |
+| `verbs` | `infi`, `gv`, `ppas`, `imp`, `inte`, `vmode` |
+| `style` | `bs`, `pleo`, `redon1`, `redon2`, `neg` |
+| `misc` | `date`, `mc` |
 
 ## Architecture
 
@@ -29,220 +149,40 @@ LSP server for French grammar and spelling checking with [Grammalecte](https://g
                              └──────────────────┘
 ```
 
-### Key design decision: offset-preserving scraping
+### Offset-preserving scraping
 
-Instead of building an offset mapping table, the scraping layer **replaces ignored markup with spaces of the same length**. This means offsets in the scraped text map 1:1 to offsets in the original document — no mapping table needed.
+Ignored markup is replaced with spaces or dummy words of the **same length**, so offsets map 1:1 — no mapping table needed. Table cells are extracted as independent segments with their own offset mapping.
 
-Errors that overlap with scraped ranges are filtered out (they are artifacts of the blanking, not real errors).
-
-## Project structure
-
-```
-grammalecte-lsp/
-├── server/                    # Python LSP server
-│   ├── grammalecte_lsp/
-│   │   ├── checker.py         # Grammalecte native API wrapper
-│   │   ├── server.py          # pygls LSP server
-│   │   └── scraping/
-│   │       ├── base.py        # Base scraper + offset preservation
-│   │       ├── markdown.py    # Markdown scraper
-│   │       └── __init__.py
-│   ├── tests/
-│   │   ├── test_scraping.py   # 14 tests
-│   │   ├── test_checker.py    # 10 tests
-│   │   └── test_lsp_e2e.py    # End-to-end LSP test
-│   └── pyproject.toml
-├── extension/                 # Zed extension (Rust → WASM)
-│   ├── extension.toml
-│   ├── Cargo.toml
-│   └── src/
-│       └── lib.rs
-├── docs/
-│   └── research.md            # Research findings
-└── README.md
-```
-
-## Installation
-
-### Prerequisites
-
-- Python 3.10+
-- Rust with `wasm32-wasip1` target (for building the Zed extension)
-
-### 1. Install the LSP server
+## Development
 
 ```bash
+# Run tests
 cd server
 python3 -m venv .venv
-.venv/bin/pip install -e .
-```
-
-Grammalecte will be auto-downloaded and installed on first use.
-
-### 2. Build the Zed extension
-
-```bash
-cd extension
-rustup target add wasm32-wasip1
-cargo build --target wasm32-wasip1 --release
-```
-
-### 3. Install in Zed
-
-```bash
-# Create the extension package
-cd extension
-tar -czf grammalecte-lsp.tar.gz \
-  -C target/wasm32-wasip1/release grammalecte_lsp.wasm \
-  -C . extension.toml
-
-# Install in Zed (dev mode)
-# Option A: copy to Zed extensions directory
-mkdir -p ~/.config/zed/extensions/installed/grammalecte
-cp grammalecte-lsp.tar.gz ~/.config/zed/extensions/installed/grammalecte/
-
-# Option B: use `zed --install-extension` (if available)
-# zed --install-extension grammalecte-lsp.tar.gz
-```
-
-## Configuration
-
-The LSP server accepts configuration via Zed's `settings.json`. All rules are **enabled by default** — you only need to add config to disable things.
-
-### Zed settings.json
-
-```json
-{
-  "lsp": {
-    "grammalecte-lsp": {
-      "settings": {
-        "grammalecte": {
-          "enabled": true,
-          "options": {
-            "nbsp": false,
-            "typo": false
-          },
-          "disabledRules": ["doublon"],
-          "dictionary": ["VHDL", "Grammalecte", "CQFD"]
-        }
-      }
-    }
-  }
-}
-```
-
-Configuration changes are applied immediately — all open documents are re-checked automatically.
-
-### Available Grammalecte options
-
-| Group | Options | Default |
-|-------|---------|---------|
-| `basic` | `typo`, `apos`, `esp`, `nbsp`, `tu`, `maj`, `num`, `virg`, `unit`, `nf`, `liga`, `mapos`, `chim`, `ocr` | all on except `apos`, `mapos` |
-| `gramm` | `conf`, `sgpl`, `gn` | all on |
-| `verbs` | `infi`, `gv`, `ppas`, `imp`, `inte`, `vmode` | all on |
-| `style` | `bs`, `pleo`, `redon1`, `redon2`, `neg` | `bs`, `pleo` on |
-| `misc` | `date`, `mc` | on |
-| `debug` | `idrule` | off |
-
-### Configuration keys
-
-| Key | Type | Description |
-|-----|------|-------------|
-| `enabled` | bool | Enable/disable the checker entirely |
-| `options` | object | Grammalecte rule options (e.g. `{"nbsp": false}`) |
-| `disabledRules` | string[] | Rule IDs to disable (e.g. `["doublon"]`) |
-| `dictionary` | string[] | Words to add to the custom dictionary |
-| `externalFiles` | object | External file paths for persistence (see below) |
-
-### External files (persistence for quick fixes)
-
-Following the **ltex-ls-plus pattern**, quick fixes like "Add to dictionary" and "Disable rule" persist to external text files. Default paths:
-
-- `~/.config/grammalecte/dictionary.txt` — one word per line
-- `~/.config/grammalecte/disabled_rules.txt` — one rule ID per line
-
-These files are read on server startup and merged with settings.json config. Lines starting with `#` are comments.
-
-To override the paths:
-
-```json
-{
-  "lsp": {
-    "grammalecte-lsp": {
-      "settings": {
-        "grammalecte": {
-          "externalFiles": {
-            "dictionary": ["~/.my-dict.txt", "./project-words.txt"],
-            "disabledRules": ["./project-rules.txt"]
-          }
-        }
-      }
-    }
-  }
-}
-```
-
-The server writes to the **first** file in each list (ltex-ls-plus behavior). Project-local paths (e.g. `./project-words.txt`) can be committed to git for team sharing.
-
-### Examples
-
-**Disable non-breaking space checks** (they don't matter in Markdown rendering):
-```json
-{
-  "lsp": {
-    "grammalecte-lsp": {
-      "settings": {
-        "grammalecte": {
-          "options": { "nbsp": false, "esp": false }
-        }
-      }
-    }
-  }
-}
-```
-
-**Add acronyms to dictionary:**
-```json
-{
-  "lsp": {
-    "grammalecte-lsp": {
-      "settings": {
-        "grammalecte": {
-          "dictionary": ["AJ", "CQFD", "NPI", "PRU", "ARR", "VRR", "HP"]
-        }
-      }
-    }
-  }
-}
-```
-
-## Testing
-
-```bash
-cd server
+.venv/bin/pip install -e ".[dev]"
 .venv/bin/python3 -m pytest tests/ -v
+
+# Build extension
+cd extension
+cargo build --release --target wasm32-wasip2
 ```
 
 ## Roadmap
 
-### Step 1 — POC (current)
+### v0.1.x — Plain text & Markdown (current)
 - [x] Plain text checking
-- [x] Markdown scraping (code blocks, links, images, HTML)
-- [x] LSP server with pygls
-- [x] Zed extension (Rust/WASM)
-- [x] Tests (24 unit + e2e)
+- [x] Markdown scraping (code, math, tables, lists, blockquotes, links, images, HTML)
+- [x] Independent table cell checking
+- [x] Quick fixes (suggestions, dictionary, disable rule)
+- [x] Persistent config via external files
+- [x] 45 tests
 
-### Step 2 — LaTeX support (planned)
+### v0.2.0 — LaTeX support (planned)
 - [ ] LaTeX scraper (commands, environments, math blocks)
 - [ ] Configurable ignore/dummy/default rules per command (like `ltex.latex.commands`)
-- [ ] Configurable ignore/default rules per environment (like `ltex.latex.environments`)
-- [ ] Math environment detection (`$...$`, `$$...$$`, `\[...\]`, `\begin{equation}...`)
-- [ ] Zed settings UI for LaTeX configuration
-
-## Research
-
-See [docs/research.md](docs/research.md) for detailed findings on Grammalecte's API, ltex-ls architecture, and Zed extension development.
+- [ ] Configurable ignore/default rules per environment
+- [ ] Math environment detection (`\[...\]`, `\begin{equation}...`)
 
 ## License
 
-MIT
+GPL-3.0 — see [LICENSE](LICENSE). Required for compatibility with Grammalecte (GPL-3.0).

@@ -1,9 +1,10 @@
 [package]
 name = "grammalecte-lsp"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "Zed extension for Grammalecte LSP"
-license = "MIT"
+license = "GPL-3.0"
+repository = "https://github.com/plescornet/grammalecte-lsp"
 
 [lib]
 crate-type = ["cdylib"]

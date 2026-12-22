@@ -1,10 +1,11 @@
 id = "grammalecte"
 name = "Grammalecte"
-description = "French grammar and spelling checking powered by Grammalecte"
-version = "0.1.0"
+description = "French grammar and spelling checking powered by Grammalecte — alternative to LanguageTool/ltex"
+version = "0.1.1"
 schema_version = 1
-authors = ["Pierre S. <pierrels@users.noreply.github.com>"]
-repository = "https://github.com/pierrels/grammalecte-lsp"
+authors = ["Pierre Le Scornet <pierre.le-scornet@ac-rennes.fr>"]
+repository = "https://github.com/plescornet/grammalecte-lsp"
+license = "GPL-3.0"
 
 [language_servers.grammalecte-lsp]
 name = "Grammalecte LSP"
