@@ -14,6 +14,9 @@ from typing import Optional
 from urllib.parse import unquote, urlparse
 
 from lsprotocol.types import (
+    CodeAction,
+    CodeActionKind,
+    CodeActionParams,
     Diagnostic,
     DiagnosticSeverity,
     DidChangeTextDocumentParams,
@@ -22,6 +25,8 @@ from lsprotocol.types import (
     Position,
     PublishDiagnosticsParams,
     Range,
+    TextEdit,
+    WorkspaceEdit,
 )
 from pygls.lsp.server import LanguageServer
 
@@ -120,12 +125,20 @@ class GrammalecteLanguageServer(LanguageServer):
             if error.rule_id and error.rule_id != "spelling":
                 message += f" [{error.rule_id}]"
 
+            # Store structured data for code actions
+            data = {
+                "suggestions": error.suggestions,
+                "rule_id": error.rule_id,
+                "error_type": error.error_type,
+            }
+
             diagnostic = Diagnostic(
                 range=Range(start=start_pos, end=end_pos),
                 message=message,
                 severity=severity,
                 source="grammalecte",
                 code=error.rule_id or error.error_type,
+                data=data,
             )
             diagnostics.append(diagnostic)
 
@@ -281,6 +294,110 @@ def did_change_configuration(params) -> None:
         # Re-check all open documents with the new configuration
         for uri, doc in server.workspace.text_documents.items():
             server._check_document(uri, doc.source, doc.language_id)
+
+
+@server.feature("textDocument/codeAction")
+def code_action(params: CodeActionParams) -> list[CodeAction]:
+    """Provide quick fixes from Grammalecte suggestions.
+
+    For each diagnostic in the requested range that has suggestions,
+    create a CodeAction for each suggestion. Also offers 'add to dictionary'
+    for spelling errors.
+    """
+    actions: list[CodeAction] = []
+    doc_uri = params.text_document.uri
+
+    for diagnostic in params.context.diagnostics:
+        if diagnostic.source != "grammalecte":
+            continue
+
+        data = diagnostic.data or {}
+        suggestions = data.get("suggestions", [])
+        rule_id = data.get("rule_id", "")
+        error_type = data.get("error_type", "")
+
+        # Quick fixes: apply each suggestion
+        for suggestion in suggestions:
+            # Clean up the suggestion text
+            replacement = suggestion.strip()
+            if not replacement:
+                continue
+
+            edit = TextEdit(range=diagnostic.range, new_text=replacement)
+            action = CodeAction(
+                title=f"Remplacer par « {replacement} »",
+                kind=CodeActionKind.QuickFix,
+                diagnostics=[diagnostic],
+                edit=WorkspaceEdit(
+                    changes={doc_uri: [edit]}
+                ),
+            )
+            actions.append(action)
+
+        # Add to dictionary for spelling errors
+        if error_type == "spelling" or rule_id == "spelling":
+            # Extract the misspelled word from the diagnostic range
+            doc = server.workspace.get_text_document(doc_uri)
+            if doc:
+                start_offset = doc.offset_at_position(diagnostic.range.start)
+                end_offset = doc.offset_at_position(diagnostic.range.end)
+                word = doc.source[start_offset:end_offset]
+                if word and word.isalpha():
+                    action = CodeAction(
+                        title=f"Ajouter « {word} » au dictionnaire",
+                        kind=CodeActionKind.QuickFix,
+                        diagnostics=[diagnostic],
+                        data={"action": "add_to_dictionary", "word": word},
+                    )
+                    actions.append(action)
+
+        # Disable rule action
+        if rule_id and rule_id != "spelling":
+            action = CodeAction(
+                title=f"Désactiver la règle « {rule_id} »",
+                kind=CodeActionKind.QuickFix,
+                diagnostics=[diagnostic],
+                data={"action": "disable_rule", "rule_id": rule_id},
+            )
+            actions.append(action)
+
+    return actions
+
+
+@server.feature("codeAction/resolve")
+def code_action_resolve(params: CodeAction) -> CodeAction:
+    """Resolve a code action that was deferred (add to dictionary, disable rule)."""
+    data = params.data or {}
+    action_type = data.get("action")
+
+    if action_type == "add_to_dictionary":
+        word = data.get("word", "")
+        if word:
+            server.checker.add_to_dictionary(word)
+            # Add to config so it persists
+            if "dictionary" not in server._config:
+                server._config["dictionary"] = []
+            if word not in server._config["dictionary"]:
+                server._config["dictionary"].append(word)
+            logger.info(f"Added '{word}' to dictionary")
+            # Re-check all documents
+            for uri, doc in server.workspace.text_documents.items():
+                server._check_document(uri, doc.source, doc.language_id)
+
+    elif action_type == "disable_rule":
+        rule_id = data.get("rule_id", "")
+        if rule_id:
+            server.checker.disable_rule(rule_id)
+            if "disabledRules" not in server._config:
+                server._config["disabledRules"] = []
+            if rule_id not in server._config["disabledRules"]:
+                server._config["disabledRules"].append(rule_id)
+            logger.info(f"Disabled rule '{rule_id}'")
+            # Re-check all documents
+            for uri, doc in server.workspace.text_documents.items():
+                server._check_document(uri, doc.source, doc.language_id)
+
+    return params
 
 
 def main() -> None:
