@@ -271,6 +271,28 @@ class LatexScraper(BaseScraper):
                 chars[i] = " "
             i += 1
 
+        # Final pass 2: blank leading whitespace on every line.
+        # In LaTeX, leading whitespace is structural indentation and never
+        # appears in the rendered output. Keeping it causes esp_début_ligne
+        # false positives from Grammalecte. We mark these as IGNORE ranges
+        # so the server filters errors overlapping them.
+        line_start = 0
+        while line_start < n:
+            line_end = line_start
+            while line_end < n and text[line_end] != "\n":
+                line_end += 1
+
+            # Mark leading spaces/tabs as IGNORE ranges
+            pos = line_start
+            while pos < line_end and text[pos] in " \t":
+                result.ranges.append(
+                    ScrapedRange(pos, pos + 1, ScrapedAction.IGNORE, "leading_whitespace")
+                )
+                chars[pos] = " "
+                pos += 1
+
+            line_start = line_end + 1
+
         return "".join(chars)
 
     # ------------------------------------------------------------------
