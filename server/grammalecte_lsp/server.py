@@ -33,7 +33,7 @@ from lsprotocol.types import (
 from pygls.lsp.server import LanguageServer
 
 from .checker import GrammalecteChecker, GrammalecteError
-from .scraping import MarkdownScraper, PlainTextScraper, ScrapedDocument
+from .scraping import LatexScraper, MarkdownScraper, PlainTextScraper, ScrapedDocument
 
 logger = logging.getLogger("grammalecte-lsp")
 
@@ -44,6 +44,8 @@ SCRAPERS = {
     "txt": PlainTextScraper,
     "markdown": MarkdownScraper,
     "md": MarkdownScraper,
+    "latex": LatexScraper,
+    "tex": LatexScraper,
 }
 
 
@@ -51,9 +53,9 @@ class GrammalecteLanguageServer(LanguageServer):
     """LSP server for Grammalecte grammar checking."""
 
     def __init__(self) -> None:
-        super().__init__("grammalecte-lsp", "0.1.0")
+        super().__init__("grammalecte-lsp", "0.2.0")
         self.checker = GrammalecteChecker()
-        self._scrapers: dict[str, PlainTextScraper | MarkdownScraper] = {}
+        self._scrapers: dict[str, PlainTextScraper | MarkdownScraper | LatexScraper] = {}
         self._debounce_timers: dict[str, threading.Timer] = {}
         self._debounce_seconds = 0.5
         self._config: dict = {

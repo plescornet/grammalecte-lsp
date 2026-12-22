@@ -9,6 +9,7 @@ from .base import (
     ScrapedDocument,
     ScrapedRange,
 )
+from .latex import LatexScraper
 from .markdown import MarkdownScraper
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "DummyGenerator",
     "PlainTextScraper",
     "MarkdownScraper",
+    "LatexScraper",
     "ScrapedAction",
     "ScrapedDocument",
     "ScrapedRange",

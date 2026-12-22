@@ -283,3 +283,152 @@ class TestMarkdownScraper:
         assert texts[0] == "TU"
         assert texts[1] == "Problème de type unit"
         # The segments are independent — "TU" is not part of "Problème..." text
+
+
+class TestLatexScraper:
+    def setup_method(self):
+        from grammalecte_lsp.scraping import LatexScraper
+        self.scraper = LatexScraper()
+
+    def test_length_preserved(self):
+        text = "\\section{Intro}\\nSome text with \\textbf{bold}."
+        result = self.scraper.scrape(text)
+        assert len(result.scraped_text) == len(text)
+
+    def test_comment_ignored(self):
+        text = "Text before % comment here\nText after"
+        result = self.scraper.scrape(text)
+        assert "comment here" not in result.scraped_text
+        assert "Text before" in result.scraped_text
+        assert "Text after" in result.scraped_text
+        assert any(r.element_type == "comment" for r in result.ranges)
+
+    def test_escaped_percent_not_comment(self):
+        text = "50\\% of text"
+        result = self.scraper.scrape(text)
+        assert "50" in result.scraped_text
+        assert "%" in result.scraped_text
+        comments = [r for r in result.ranges if r.element_type == "comment"]
+        assert len(comments) == 0
+
+    def test_unknown_command_name_blanked_content_kept(self):
+        text = "\\textbf{bold text} here"
+        result = self.scraper.scrape(text)
+        assert "textbf" not in result.scraped_text
+        assert "bold text" in result.scraped_text
+        assert any(r.element_type == "latex_command_name" for r in result.ranges)
+
+    def test_known_command_ignore(self):
+        text = "\\documentclass{article}"
+        result = self.scraper.scrape(text)
+        assert "documentclass" not in result.scraped_text
+        assert "article" not in result.scraped_text
+        cmd = next(r for r in result.ranges if r.element_type == "latex_command")
+        assert cmd.action == ScrapedAction.IGNORE
+
+    def test_known_command_dummy(self):
+        text = "See \\cite{dupont2023} for details"
+        result = self.scraper.scrape(text)
+        assert "cite" not in result.scraped_text
+        assert "dupont2023" not in result.scraped_text
+        assert "Jimmy-" in result.scraped_text
+        cmd = next(r for r in result.ranges if r.element_type == "latex_command")
+        assert cmd.action == ScrapedAction.DUMMY
+
+    def test_ref_command_dummy(self):
+        text = "See \\ref{fig:main} for details"
+        result = self.scraper.scrape(text)
+        assert "fig:main" not in result.scraped_text
+        assert "Jimmy-" in result.scraped_text
+
+    def test_inline_math_dollar_dummy(self):
+        text = "Formula $E = mc^2$ here"
+        result = self.scraper.scrape(text)
+        assert "E = mc^2" not in result.scraped_text
+        assert "Jimmy-" in result.scraped_text
+        math = next(r for r in result.ranges if r.element_type == "math_inline")
+        assert math.action == ScrapedAction.DUMMY
+
+    def test_inline_math_paren_dummy(self):
+        text = "Formula \\(a^2 + b^2\\) here"
+        result = self.scraper.scrape(text)
+        assert "a^2 + b^2" not in result.scraped_text
+        assert "Jimmy-" in result.scraped_text
+
+    def test_display_math_ignored(self):
+        text = "Before $$E = mc^2$$ after"
+        result = self.scraper.scrape(text)
+        assert "E = mc^2" not in result.scraped_text
+        math = next(r for r in result.ranges if r.element_type == "math_display")
+        assert math.action == ScrapedAction.IGNORE
+
+    def test_math_environment_ignored(self):
+        text = "\\begin{equation}\nE = mc^2\n\\end{equation}"
+        result = self.scraper.scrape(text)
+        assert "E = mc^2" not in result.scraped_text
+        assert any(r.element_type == "math_env_begin" for r in result.ranges)
+
+    def test_verbatim_environment_ignored(self):
+        text = "\\begin{verbatim}\ncode here\n\\end{verbatim}"
+        result = self.scraper.scrape(text)
+        assert "code here" not in result.scraped_text
+        assert any(r.element_type == "verbatim_env_begin" for r in result.ranges)
+
+    def test_begin_end_unknown_env_content_kept(self):
+        text = "\\begin{itemize}\n\\item First\n\\end{itemize}"
+        result = self.scraper.scrape(text)
+        assert "itemize" not in result.scraped_text
+        assert "First" in result.scraped_text
+        assert any(r.element_type == "env_begin" for r in result.ranges)
+        assert any(r.element_type == "env_end" for r in result.ranges)
+
+    def test_item_blanked(self):
+        text = "\\item First point"
+        result = self.scraper.scrape(text)
+        assert "item" not in result.scraped_text
+        assert "First point" in result.scraped_text
+        assert any(r.element_type == "item" for r in result.ranges)
+
+    def test_item_with_optional_label(self):
+        text = "\\item[Label] First point"
+        result = self.scraper.scrape(text)
+        assert "item" not in result.scraped_text
+        assert "Label" not in result.scraped_text
+        assert "First point" in result.scraped_text
+
+    def test_orphan_braces_blanked(self):
+        text = "\\section{Title}"
+        result = self.scraper.scrape(text)
+        assert "{" not in result.scraped_text
+        assert "}" not in result.scraped_text
+        assert "Title" in result.scraped_text
+
+    def test_tilde_replaced_with_space(self):
+        text = "citation~\\cite{ref}"
+        result = self.scraper.scrape(text)
+        assert "~" not in result.scraped_text
+
+    def test_usepackage_ignored(self):
+        text = "\\usepackage[french]{babel}"
+        result = self.scraped_text = self.scraper.scrape(text)
+        assert "usepackage" not in result.scraped_text
+        assert "french" not in result.scraped_text
+        assert "babel" not in result.scraped_text
+
+    def test_nested_braces_in_arguments(self):
+        text = "\\textbf{bold {nested} text}"
+        result = self.scraper.scrape(text)
+        assert "textbf" not in result.scraped_text
+        assert "bold" in result.scraped_text
+        assert "nested" in result.scraped_text
+        assert "text" in result.scraped_text
+
+    def test_multiple_commands(self):
+        text = "\\section{Intro} Some \\emph{italic} and \\cite{ref}."
+        result = self.scraper.scrape(text)
+        assert "section" not in result.scraped_text
+        assert "emph" not in result.scraped_text
+        assert "cite" not in result.scraped_text
+        assert "Intro" in result.scraped_text
+        assert "italic" in result.scraped_text
+        assert "Some" in result.scraped_text

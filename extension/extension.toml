@@ -1,7 +1,7 @@
 id = "grammalecte"
 name = "Grammalecte"
 description = "French grammar and spelling checking powered by Grammalecte — alternative to LanguageTool/ltex"
-version = "0.1.1"
+version = "0.2.0"
 schema_version = 1
 authors = ["Pierre Le Scornet <pierre.le-scornet@ac-rennes.fr>"]
 repository = "https://github.com/plescornet/grammalecte-lsp"
@@ -12,4 +12,5 @@ name = "Grammalecte LSP"
 languages = [
     "Plain Text",
     "Markdown",
+    "LaTeX",
 ]
