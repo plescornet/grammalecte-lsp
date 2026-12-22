@@ -1,0 +1,13 @@
+[package]
+name = "grammalecte-lsp"
+version = "0.1.0"
+edition = "2021"
+description = "Zed extension for Grammalecte LSP"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+zed_extension_api = "0.1.0"
+serde_json = "1.0"

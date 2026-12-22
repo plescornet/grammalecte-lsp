@@ -1,0 +1,207 @@
+"""Grammalecte LSP server.
+
+A Language Server Protocol implementation that provides French grammar
+and spelling checking via Grammalecte, with markup scraping for
+Markdown and plain text documents.
+"""
+
+from __future__ import annotations
+
+import logging
+import sys
+from typing import Optional
+from urllib.parse import unquote, urlparse
+
+from lsprotocol.types import (
+    Diagnostic,
+    DiagnosticSeverity,
+    DidChangeTextDocumentParams,
+    DidCloseTextDocumentParams,
+    DidOpenTextDocumentParams,
+    Position,
+    PublishDiagnosticsParams,
+    Range,
+)
+from pygls.lsp.server import LanguageServer
+
+from .checker import GrammalecteChecker, GrammalecteError
+from .scraping import MarkdownScraper, PlainTextScraper, ScrapedDocument
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+    stream=sys.stderr,
+)
+logger = logging.getLogger("grammalecte-lsp")
+
+# Language ID → scraper class mapping
+SCRAPERS = {
+    "plaintext": PlainTextScraper,
+    "text": PlainTextScraper,
+    "txt": PlainTextScraper,
+    "markdown": MarkdownScraper,
+    "md": MarkdownScraper,
+}
+
+
+class GrammalecteLanguageServer(LanguageServer):
+    """LSP server for Grammalecte grammar checking."""
+
+    def __init__(self) -> None:
+        super().__init__("grammalecte-lsp", "0.1.0")
+        self.checker = GrammalecteChecker()
+        self._scrapers: dict[str, PlainTextScraper | MarkdownScraper] = {}
+        self._config: dict = {
+            "enabled": True,
+            "language": "fr",
+            "options": {
+                "html": True,
+                "latex": True,
+                "apos": False,
+            },
+            "disabledRules": [],
+            "dictionary": [],
+        }
+
+    def _get_scraper(self, language_id: str):
+        """Get or create a scraper for the given language ID."""
+        lang = language_id.lower()
+        if lang not in self._scrapers:
+            scraper_cls = SCRAPERS.get(lang, PlainTextScraper)
+            self._scrapers[lang] = scraper_cls()
+        return self._scrapers[lang]
+
+    def _offset_to_position(self, text: str, offset: int) -> Position:
+        """Convert a character offset to an LSP Position (line, character)."""
+        line = 0
+        line_start = 0
+        for i, char in enumerate(text):
+            if i >= offset:
+                break
+            if char == "\n":
+                line += 1
+                line_start = i + 1
+        return Position(line=line, character=offset - line_start)
+
+    def _errors_to_diagnostics(
+        self, text: str, errors: list[GrammalecteError], scraped: ScrapedDocument
+    ) -> list[Diagnostic]:
+        """Convert Grammalecte errors to LSP diagnostics."""
+        diagnostics = []
+        for error in errors:
+            # Skip errors that overlap with scraped ranges (blanking artifacts)
+            if scraped.overlaps_scraped(error.start, error.end):
+                continue
+
+            start_pos = self._offset_to_position(text, error.start)
+            end_pos = self._offset_to_position(text, error.end)
+
+            severity = (
+                DiagnosticSeverity.Warning
+                if error.is_spelling
+                else DiagnosticSeverity.Information
+            )
+
+            # Build a rich message
+            message = error.message
+            if error.suggestions:
+                message += f" — Suggestions : {', '.join(error.suggestions[:5])}"
+            if error.rule_id and error.rule_id != "spelling":
+                message += f" [{error.rule_id}]"
+
+            diagnostic = Diagnostic(
+                range=Range(start=start_pos, end=end_pos),
+                message=message,
+                severity=severity,
+                source="grammalecte",
+                code=error.rule_id or error.error_type,
+            )
+            diagnostics.append(diagnostic)
+
+        return diagnostics
+
+    def _publish(self, uri: str, diagnostics: list[Diagnostic]) -> None:
+        """Publish diagnostics to the client."""
+        self.text_document_publish_diagnostics(
+            PublishDiagnosticsParams(uri=uri, diagnostics=diagnostics)
+        )
+
+    def _check_document(self, uri: str, text: str, language_id: str) -> None:
+        """Check a document and publish diagnostics."""
+        if not self._config.get("enabled", True):
+            self._publish(uri, [])
+            return
+
+        if not self.checker.is_available:
+            if not self.checker.ensure_installed():
+                logger.error("Grammalecte is not available, skipping check")
+                return
+
+        scraper = self._get_scraper(language_id)
+        scraped = scraper.scrape(text)
+
+        errors = self.checker.check_text(scraped.scraped_text)
+        diagnostics = self._errors_to_diagnostics(text, errors, scraped)
+
+        logger.info(
+            f"Checked {uri}: {len(diagnostics)} diagnostics "
+            f"({len(scraped.ranges)} scraped ranges)"
+        )
+        self._publish(uri, diagnostics)
+
+
+server = GrammalecteLanguageServer()
+
+
+@server.feature("textDocument/didOpen")
+def did_open(params: DidOpenTextDocumentParams) -> None:
+    """Handle document open."""
+    doc = params.text_document
+    logger.info(f"Document opened: {doc.uri} (language: {doc.language_id})")
+    server._check_document(doc.uri, doc.text, doc.language_id)
+
+
+@server.feature("textDocument/didChange")
+def did_change(params: DidChangeTextDocumentParams) -> None:
+    """Handle document change (full sync)."""
+    doc_uri = params.text_document.uri
+    text = params.content_changes[0].text if params.content_changes else ""
+    doc = server.workspace.get_text_document(doc_uri)
+    language_id = doc.language_id if doc else "plaintext"
+    server._check_document(doc_uri, text, language_id)
+
+
+@server.feature("textDocument/didClose")
+def did_close(params: DidCloseTextDocumentParams) -> None:
+    """Clear diagnostics when a document is closed."""
+    server._publish(params.text_document.uri, [])
+
+
+@server.feature("workspace/didChangeConfiguration")
+def did_change_configuration(params) -> None:
+    """Handle configuration changes from the client."""
+    settings = params.settings
+    if isinstance(settings, dict):
+        grammalecte_settings = settings.get("grammalecte", settings)
+        server._config.update(grammalecte_settings)
+
+        if "options" in grammalecte_settings:
+            server.checker.set_options(grammalecte_settings["options"])
+        if "disabledRules" in grammalecte_settings:
+            for rule_id in grammalecte_settings["disabledRules"]:
+                server.checker.disable_rule(rule_id)
+        if "dictionary" in grammalecte_settings:
+            for word in grammalecte_settings["dictionary"]:
+                server.checker.add_to_dictionary(word)
+
+        logger.info(f"Configuration updated: {server._config}")
+
+
+def main() -> None:
+    """Entry point for the LSP server."""
+    logger.info("Starting Grammalecte LSP server...")
+    server.start_io()
+
+
+if __name__ == "__main__":
+    main()

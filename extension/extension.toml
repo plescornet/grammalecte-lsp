@@ -1,0 +1,14 @@
+id = "grammalecte"
+name = "Grammalecte"
+description = "French grammar and spelling checking powered by Grammalecte"
+version = "0.1.0"
+schema_version = 1
+authors = ["Pierre S. <pierrels@users.noreply.github.com>"]
+repository = "https://github.com/pierrels/grammalecte-lsp"
+
+[language_servers.grammalecte-lsp]
+name = "Grammalecte LSP"
+languages = [
+    "Plain Text",
+    "Markdown",
+]
