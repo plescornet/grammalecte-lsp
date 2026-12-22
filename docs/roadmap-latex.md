@@ -43,40 +43,41 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
 
 ## Roadmap d'implémentation
 
-### Phase 1 — Parser LaTeX de base (v0.2.0)
+### Phase 1 — Parser LaTeX de base (v0.2.0) — ✅ FAIT
 
-- [ ] **Détection des commentaires** `%...` → IGNORE
-- [ ] **Détection des environnements** `\begin{env}...\end{env}`
-  - Parser avec nesting (environnements imbriqués)
-  - Liste par défaut : `verbatim`, `lstlisting`, `minted`, `tikzpicture`, `equation`, `align`, `gather`, `multline`, `eqnarray`, `displaymath`, `math`
-- [ ] **Détection des commandes** `\commande{arg}[opt]`
-  - Parser les arguments `{...}`, `[...]`, `(...)`
-  - Gestion des accolades imbriquées
-- [ ] **Détection du math inline** `$...$`, `\(...\)` → DUMMY
-- [ ] **Détection du math display** `$$...$$`, `\[...\]` → IGNORE
+- [x] **Détection des commentaires** `%...` → IGNORE (avec support `\%`)
+- [x] **Détection des environnements** `\begin{env}...\end{env}`
+  - Scanner avec nesting (mode stack)
+  - Math environments (liste exacte ltex-ls) → IGNORE
+  - Verbatim environments → IGNORE
+  - Environnements inconnus → Default (blank \begin/\end, garde contenu)
+- [x] **Détection des commandes** `\commande{arg}[opt]`
+  - Scanner caractère par caractère avec balanced braces
+  - Gestion des accolades/crochets imbriqués
+- [x] **Détection du math inline** `$...$`, `\(...\)` → DUMMY
+- [x] **Détection du math display** `$$...$$`, `\[...\]` → IGNORE
+- [x] **Leading whitespace** blanké (évite esp_début_ligne FPs)
+- [x] **Accolades/crochets orphelins** blankés
+- [x] **`~` (non-breaking space)** → espace normal
+- [x] **`\item`** avec support label optionnel `[...]`
 
-### Phase 2 — Système de signatures (v0.2.0)
+### Phase 2 — Système de signatures (v0.2.0) — ✅ FAIT
 
-- [ ] **Format de prototype** : `\cite{}`, `\cite[]{}`, `\href{}{}`
-  - Parser le prototype en regex
+- [x] **Format de prototype** : `\cite{}`, `\cite[]{}`, `\href{}{}`
+  - Parser le prototype en (command_name, [arg_types])
   - Support `{}`, `[]`, `()` comme types d'arguments
-  - Support `*` (variante étoilée : `\cite*{}`)
-- [ ] **3 actions** : `default`, `ignore`, `dummy`
-  - `default` : nom blanki, arguments conservés
+  - Support `*` (variante étoilée)
+- [x] **3 actions** : `default`, `ignore`, `dummy`
+  - `default` : nom blanki, arguments conservés (commandes inconnues)
   - `ignore` : tout blanki (commande + args)
   - `dummy` : remplacé par `Jimmy-N` paddé
-- [ ] **Liste par défaut** (~50 commandes courantes, sous-ensemble des 711 ltex-ls)
-  - Références : `\cite`, `\ref`, `\label`, `\pageref`, `\eqref`, `\autoref`, `\cref`, `\Cref`
-  - Structure : `\section`, `\subsection`, `\subsubsection`, `\paragraph`, `\chapter`, `\part`
-  - Formatage : `\textbf`, `\textit`, `\emph`, `\texttt`, `\underline`, `\textsc`
-  - Listes : `\item`, `\begin{itemize}`, `\begin{enumerate}`, `\begin{description}`
-  - Images/figures : `\includegraphics`, `\caption`, `\label`, `\begin{figure}`, `\begin{table}`, `\begin{tabular}`
-  - URLs : `\url`, `\href`, `\urlstyle`
-  - Document : `\documentclass`, `\usepackage`, `\title`, `\author`, `\date`, `\maketitle`, `\tableofcontents`
-  - Math : `\frac`, `\sqrt`, `\sum`, `\int`, `\alpha`-`\omega`, `\mathbb`, `\mathcal`, `\mathbf`
-  - Divers : `\footnote`, `\marginpar`, `\newline`, `\\`, `\noindent`, `\indent`
+- [x] **Liste par défaut** : **642 commandes** extraites de ltex-ls
+  - Fichier : `latex_defaults.py` (généré depuis les sources Kotlin ltex-ls)
+  - 278 Ignore, 364 Dummy (dont 62 pluriels)
+  - **11 environnements** + **102 mappings babel**
+- [x] **Tests** : 20 tests LaTeX (65 au total)
 
-### Phase 3 — Configuration utilisateur (v0.2.0)
+### Phase 3 — Configuration utilisateur (v0.3.0) — 🔜 PROCHAIN
 
 - [ ] **Settings `latexCommands`** dans settings.json :
   ```json
@@ -104,6 +105,7 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
   ```
 - [ ] **Merge** : config utilisateur écrase les défauts (pattern ltex-ls)
 - [ ] **Persistance** : quick fix "Toujours ignorer \commande" → external file
+- [ ] **Règles désactivées par défaut pour LaTeX** : `nbsp_avant_double_ponctuation`, `nbsp_avant_deux_points` (gérées par babel)
 
 ### Phase 4 — Quick fixes LaTeX (v0.2.1)
 
@@ -176,3 +178,16 @@ server/grammalecte_lsp/scraping/
 ```
 
 Format : `prototype=action` une par ligne, `#` pour commentaires.
+
+---
+
+## Known issues (v0.2.0)
+
+Sur un vrai chapitre (~103K caractères) :
+- **2555 erreurs** détectées par Grammalecte
+- **1261 filtrées** comme artefacts de blanking (48%)
+- **1294 erreurs réelles** restantes, dont :
+  - Texte anglais dans `\dictum{...}` → légitime, l'utilisateur doit changer la langue
+  - `cha:LP` de `\zcref{cha:LP}` → commande custom, configurable en Phase 3
+  - `nbsp_avant_*` avant `;`/`:` → gérées par babel, à désactiver pour LaTeX (Phase 3)
+  - Commandes custom non configurées (`\DPR`, `\grandO`, `\LPformule`, etc.) → Phase 3
