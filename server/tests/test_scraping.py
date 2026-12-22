@@ -247,3 +247,39 @@ class TestMarkdownScraper:
         assert "Jimmy" in result.scraped_text
         math = [r for r in result.ranges if r.element_type == "math_inline"]
         assert len(math) == 1
+
+    def test_table_cell_segments_extracted(self):
+        text = "| Acronyme | Signification |\n|------|----------------|\n| AJ     | À justifier    |"
+        result = self.scraper.scrape(text)
+        # Cell segments should be extracted (header + data row, not separator)
+        assert len(result.cell_segments) == 4  # Acronyme, Signification, AJ, À justifier
+        texts = [s.text for s in result.cell_segments]
+        assert "Acronyme" in texts
+        assert "Signification" in texts
+        assert "AJ" in texts
+        assert "À justifier" in texts
+
+    def test_table_cell_segment_offsets_accurate(self):
+        text = "| AJ     | À justifier    |"
+        result = self.scraper.scrape(text)
+        assert len(result.cell_segments) == 2
+        for seg in result.cell_segments:
+            # The original text at the mapped offset should match the cell text
+            original = text[seg.original_start:seg.original_end]
+            assert original == seg.text, f"Mismatch: {repr(original)} != {repr(seg.text)}"
+
+    def test_table_separator_row_no_cell_segments(self):
+        text = "|------|----------------|"
+        result = self.scraper.scrape(text)
+        # Separator rows should not produce cell segments
+        assert len(result.cell_segments) == 0
+
+    def test_table_cells_checked_independently(self):
+        """Each cell is a separate segment — content doesn't bleed between cells."""
+        text = "| TU       | Problème de type unit |"
+        result = self.scraper.scrape(text)
+        assert len(result.cell_segments) == 2
+        texts = [s.text for s in result.cell_segments]
+        assert texts[0] == "TU"
+        assert texts[1] == "Problème de type unit"
+        # The segments are independent — "TU" is not part of "Problème..." text

@@ -85,13 +85,20 @@ class GrammalecteLanguageServer(LanguageServer):
         return Position(line=line, character=offset - line_start)
 
     def _errors_to_diagnostics(
-        self, text: str, errors: list[GrammalecteError], scraped: ScrapedDocument
+        self, text: str, errors: list[GrammalecteError], scraped: ScrapedDocument,
+        filter_scraped: bool = True,
     ) -> list[Diagnostic]:
-        """Convert Grammalecte errors to LSP diagnostics."""
+        """Convert Grammalecte errors to LSP diagnostics.
+
+        Args:
+            filter_scraped: If True, skip errors overlapping scraped ranges
+                (blanking artifacts). Set to False for cell segment diagnostics
+                which legitimately overlap the table_row IGNORE range.
+        """
         diagnostics = []
         for error in errors:
             # Skip errors that overlap with scraped ranges (blanking artifacts)
-            if scraped.overlaps_scraped(error.start, error.end):
+            if filter_scraped and scraped.overlaps_scraped(error.start, error.end):
                 continue
 
             start_pos = self._offset_to_position(text, error.start)
@@ -144,9 +151,36 @@ class GrammalecteLanguageServer(LanguageServer):
         errors = self.checker.check_text(scraped.scraped_text)
         diagnostics = self._errors_to_diagnostics(text, errors, scraped)
 
+        # Check table cell segments independently.
+        # Each cell is checked as its own text so that adjacent cells'
+        # content doesn't interfere with grammar analysis.
+        for segment in scraped.cell_segments:
+            cell_errors = self.checker.check_text(segment.text)
+            for error in cell_errors:
+                # Map cell-relative offsets to original document offsets
+                mapped_error = GrammalecteError(
+                    start=segment.original_start + error.start,
+                    end=segment.original_start + error.end,
+                    message=error.message,
+                    rule_id=error.rule_id,
+                    error_type=error.error_type,
+                    suggestions=error.suggestions,
+                    url=error.url,
+                    color=error.color,
+                )
+                # filter_scraped=False: cell diagnostics legitimately overlap
+                # the table_row IGNORE range (the line is blanked in the main
+                # text flow but cell content is checked independently).
+                diagnostics.extend(
+                    self._errors_to_diagnostics(
+                        text, [mapped_error], scraped, filter_scraped=False
+                    )
+                )
+
         logger.info(
             f"Checked {uri}: {len(diagnostics)} diagnostics "
-            f"({len(scraped.ranges)} scraped ranges)"
+            f"({len(scraped.ranges)} scraped ranges, "
+            f"{len(scraped.cell_segments)} cell segments)"
         )
         self._publish(uri, diagnostics)
 

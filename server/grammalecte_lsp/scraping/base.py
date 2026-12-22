@@ -81,12 +81,27 @@ class ScrapedRange:
 
 
 @dataclass
+class CellSegment:
+    """A table cell's text content, extracted for independent checking.
+
+    Table cells are checked as independent text segments so that content
+    from adjacent cells doesn't interfere with each other's grammar analysis
+    (e.g. an acronym in cell 1 being read as a word in cell 2's sentence).
+    """
+
+    original_start: int  # offset in original document where trimmed text starts
+    original_end: int  # offset in original document where trimmed text ends
+    text: str  # the trimmed cell text
+
+
+@dataclass
 class ScrapedDocument:
     """Result of scraping a document."""
 
     original_text: str
     scraped_text: str  # Same length as original_text
     ranges: list[ScrapedRange] = field(default_factory=list)
+    cell_segments: list[CellSegment] = field(default_factory=list)
 
     def is_ignored(self, start: int, end: int) -> bool:
         """Check if a range overlaps with an IGNORE-action range."""

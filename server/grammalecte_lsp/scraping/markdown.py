@@ -207,13 +207,19 @@ class MarkdownScraper(BaseScraper):
     def _scrape_tables(
         self, text: str, result: ScrapedDocument
     ) -> str:
-        """Blank Markdown table lines entirely.
+        """Process Markdown table rows.
 
-        Table rows start with an optional whitespace then `|`. The padding
-        spaces used for column alignment cause 'esp_milieu_ligne' false
-        positives in Grammalecte, so we blank the entire line.
-        Table content is not grammar-checked (acceptable tradeoff).
+        Two things happen for each table row:
+        1. The line is blanked in the scraped text (so '|' separators and
+           padding spaces don't cause 'esp_milieu_ligne' false positives
+           in the main text flow).
+        2. Each cell's text content is extracted as a CellSegment for
+           independent grammar checking. This way, content from adjacent
+           cells doesn't interfere with each other (e.g. an acronym in
+           cell 1 being read as a word in cell 2's sentence).
         """
+        from .base import CellSegment
+
         lines = text.split("\n")
         result_lines = list(lines)
         offset = 0
@@ -241,28 +247,60 @@ class MarkdownScraper(BaseScraper):
             line = lines[i]
             stripped = line.lstrip()
             if stripped.startswith("|"):
-                # Check if this is part of a table (current line or adjacent
-                # lines also start with |)
-                is_table = True
-                # Look at previous line
-                if i > 0 and i - 1 not in already_ignored:
-                    prev_stripped = lines[i - 1].lstrip()
-                    if not prev_stripped.startswith("|") and prev_stripped:
-                        # Previous line is non-empty and doesn't start with |
-                        # Could be a single-line table or a pipe at line start
-                        # In Markdown, a single | line IS a table row
-                        pass
-                if is_table:
-                    start = offsets[i]
-                    end = start + len(line)
-                    result.ranges.append(
-                        ScrapedRange(start, end, ScrapedAction.IGNORE, "table_row")
-                    )
-                    result_lines[i] = " " * len(line)
+                line_start = offsets[i]
+
+                # Blank the entire line in the scraped text
+                result.ranges.append(
+                    ScrapedRange(line_start, line_start + len(line),
+                                 ScrapedAction.IGNORE, "table_row")
+                )
+                result_lines[i] = " " * len(line)
+
+                # Extract cell segments for independent checking.
+                # Skip the separator line (|---|---|).
+                if not re.match(r"^\s*\|[\s:|-]+\|\s*$", line):
+                    self._extract_cell_segments(line, line_start, result)
 
             i += 1
 
         return "\n".join(result_lines)
+
+    def _extract_cell_segments(
+        self, line: str, line_start: int, result: ScrapedDocument
+    ) -> None:
+        """Extract each cell's text from a table row as a CellSegment.
+
+        Splits the line on '|' and trims each cell's content. The trimmed
+        text and its offset in the original document are recorded so that
+        diagnostics can be mapped back.
+        """
+        from .base import CellSegment
+
+        # Split on | but keep track of positions
+        # A table row looks like: | cell1 | cell2 | cell3 |
+        # Split gives: ['', ' cell1 ', ' cell2 ', ' cell3 ', '']
+        parts = line.split("|")
+        pos = 0
+        for part in parts:
+            part_start = pos
+            pos += len(part) + 1  # +1 for the | separator
+
+            trimmed = part.strip()
+            if not trimmed:
+                continue
+
+            # Find where the trimmed text starts within the part
+            leading_spaces = len(part) - len(part.lstrip())
+            text_start_in_line = part_start + leading_spaces
+            text_end_in_line = text_start_in_line + len(trimmed)
+
+            result.cell_segments.append(
+                CellSegment(
+                    original_start=line_start + text_start_in_line,
+                    original_end=line_start + text_end_in_line,
+                    text=trimmed,
+                )
+            )
 
     def _scrape_blockquotes(
         self, text: str, result: ScrapedDocument
