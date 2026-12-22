@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from typing import Optional
 from urllib.parse import unquote, urlparse
 
@@ -51,6 +52,8 @@ class GrammalecteLanguageServer(LanguageServer):
         super().__init__("grammalecte-lsp", "0.1.0")
         self.checker = GrammalecteChecker()
         self._scrapers: dict[str, PlainTextScraper | MarkdownScraper] = {}
+        self._debounce_timers: dict[str, threading.Timer] = {}
+        self._debounce_seconds = 0.5
         self._config: dict = {
             "enabled": True,
             "language": "fr",
@@ -218,18 +221,42 @@ def did_open(params: DidOpenTextDocumentParams) -> None:
 
 @server.feature("textDocument/didChange")
 def did_change(params: DidChangeTextDocumentParams) -> None:
-    """Handle document change (full sync)."""
+    """Handle document change with debouncing.
+
+    Uses the workspace document source (always full text, updated by pygls
+    before this handler is called) rather than content_changes which only
+    contains deltas in incremental sync mode.
+
+    Debounced: waits for the user to stop typing before re-checking, to
+    avoid running Grammalecte on every keystroke.
+    """
     doc_uri = params.text_document.uri
-    text = params.content_changes[0].text if params.content_changes else ""
-    doc = server.workspace.get_text_document(doc_uri)
-    language_id = doc.language_id if doc else "plaintext"
-    server._check_document(doc_uri, text, language_id)
+
+    # Cancel any pending check for this document
+    if doc_uri in server._debounce_timers:
+        server._debounce_timers[doc_uri].cancel()
+
+    def check():
+        doc = server.workspace.get_text_document(doc_uri)
+        if doc is None:
+            return
+        server._check_document(doc_uri, doc.source, doc.language_id)
+        server._debounce_timers.pop(doc_uri, None)
+
+    timer = threading.Timer(server._debounce_seconds, check)
+    timer.daemon = True
+    server._debounce_timers[doc_uri] = timer
+    timer.start()
 
 
 @server.feature("textDocument/didClose")
 def did_close(params: DidCloseTextDocumentParams) -> None:
     """Clear diagnostics when a document is closed."""
-    server._publish(params.text_document.uri, [])
+    uri = params.text_document.uri
+    if uri in server._debounce_timers:
+        server._debounce_timers[uri].cancel()
+        server._debounce_timers.pop(uri, None)
+    server._publish(uri, [])
 
 
 @server.feature("workspace/didChangeConfiguration")
