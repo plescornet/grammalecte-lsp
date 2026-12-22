@@ -29,9 +29,12 @@ class MarkdownScraper(BaseScraper):
     Handles:
     - Fenced code blocks (``` ... ``` and ~~~ ... ~~~) → IGNORE
     - Indented code blocks (4+ spaces or tab) → IGNORE
+    - Tables (| ... |) → IGNORE (entire lines, padding causes false positives)
     - Inline math $...$ → DUMMY
     - Display math $$...$$ → IGNORE (block-level)
     - Inline code (`...`) → DUMMY
+    - Blockquote markers (> ) → IGNORE (marker only, content kept)
+    - List markers (- , * , + , 1. ) → IGNORE (marker only, content kept)
     - Link URLs [text](url) — keeps text, blanks URL → IGNORE
     - Images ![alt](url) — blanks entirely → IGNORE
     - Reference definitions [ref]: url — blanks entirely → IGNORE
@@ -50,11 +53,15 @@ class MarkdownScraper(BaseScraper):
         scraped = text
 
         # Order matters: process largest structures first.
-        # Math before inline code (math can contain backticks).
-        # Code blocks before math (code blocks can contain $).
+        # Code blocks before everything (can contain $, |, -, etc.).
+        # Tables before math (cells can contain $).
+        # Block markers (tables, blockquotes, lists) before inline elements.
         scraped = self._scrape_front_matter(scraped, result)
         scraped = self._scrape_fenced_code_blocks(scraped, result)
         scraped = self._scrape_indented_code_blocks(scraped, result)
+        scraped = self._scrape_tables(scraped, result)
+        scraped = self._scrape_blockquotes(scraped, result)
+        scraped = self._scrape_list_markers(scraped, result)
         scraped = self._scrape_display_math(scraped, result)
         scraped = self._scrape_inline_math(scraped, result)
         scraped = self._scrape_inline_code(scraped, result)
@@ -63,6 +70,7 @@ class MarkdownScraper(BaseScraper):
         scraped = self._scrape_reference_definitions(scraped, result)
         scraped = self._scrape_html_tags(scraped, result)
         scraped = self._scrape_html_comments(scraped, result)
+        scraped = self._scrape_lazy_continuations(scraped, result)
 
         result.scraped_text = scraped
         return result
@@ -196,6 +204,166 @@ class MarkdownScraper(BaseScraper):
             ScrapedRange(start_offset, end_offset, ScrapedAction.IGNORE, "code_block_indented")
         )
 
+    def _scrape_tables(
+        self, text: str, result: ScrapedDocument
+    ) -> str:
+        """Blank Markdown table lines entirely.
+
+        Table rows start with an optional whitespace then `|`. The padding
+        spaces used for column alignment cause 'esp_milieu_ligne' false
+        positives in Grammalecte, so we blank the entire line.
+        Table content is not grammar-checked (acceptable tradeoff).
+        """
+        lines = text.split("\n")
+        result_lines = list(lines)
+        offset = 0
+        offsets = []
+
+        for line in lines:
+            offsets.append(offset)
+            offset += len(line) + 1
+
+        # Build set of lines already covered by IGNORE ranges (code blocks)
+        already_ignored: set[int] = set()
+        for r in result.ranges:
+            if r.action == ScrapedAction.IGNORE:
+                for i, off in enumerate(offsets):
+                    line_end = off + len(lines[i])
+                    if off < r.end and line_end > r.start:
+                        already_ignored.add(i)
+
+        i = 0
+        while i < len(lines):
+            if i in already_ignored:
+                i += 1
+                continue
+
+            line = lines[i]
+            stripped = line.lstrip()
+            if stripped.startswith("|"):
+                # Check if this is part of a table (current line or adjacent
+                # lines also start with |)
+                is_table = True
+                # Look at previous line
+                if i > 0 and i - 1 not in already_ignored:
+                    prev_stripped = lines[i - 1].lstrip()
+                    if not prev_stripped.startswith("|") and prev_stripped:
+                        # Previous line is non-empty and doesn't start with |
+                        # Could be a single-line table or a pipe at line start
+                        # In Markdown, a single | line IS a table row
+                        pass
+                if is_table:
+                    start = offsets[i]
+                    end = start + len(line)
+                    result.ranges.append(
+                        ScrapedRange(start, end, ScrapedAction.IGNORE, "table_row")
+                    )
+                    result_lines[i] = " " * len(line)
+
+            i += 1
+
+        return "\n".join(result_lines)
+
+    def _scrape_blockquotes(
+        self, text: str, result: ScrapedDocument
+    ) -> str:
+        """Blank blockquote markers (> ) at line start, keeping content.
+
+        Only the '> ' marker is blanked — the quoted text is still checked.
+        Handles nested blockquotes ('> > text') and indented ones ('  > text').
+        """
+        lines = text.split("\n")
+        result_lines = list(lines)
+        offset = 0
+        offsets = []
+
+        for line in lines:
+            offsets.append(offset)
+            offset += len(line) + 1
+
+        already_ignored: set[int] = set()
+        for r in result.ranges:
+            if r.action == ScrapedAction.IGNORE:
+                for i, off in enumerate(offsets):
+                    line_end = off + len(lines[i])
+                    if off < r.end and line_end > r.start:
+                        already_ignored.add(i)
+
+        for i, line in enumerate(lines):
+            if i in already_ignored:
+                continue
+
+            # Match: optional whitespace, then one or more '> ' markers
+            m = re.match(r"^(\s*(?:>\s?)+)", line)
+            if m:
+                marker = m.group(1)
+                start = offsets[i]
+                end = start + len(marker)
+                result.ranges.append(
+                    ScrapedRange(start, end, ScrapedAction.IGNORE, "blockquote_marker")
+                )
+                # Blank only the marker, keep the rest
+                result_lines[i] = " " * len(marker) + line[len(marker):]
+
+        return "\n".join(result_lines)
+
+    def _scrape_list_markers(
+        self, text: str, result: ScrapedDocument
+    ) -> str:
+        """Blank list markers (- , * , + , 1. ) at line start, keeping content.
+
+        Only the marker is blanked — the list item text is still checked.
+        Handles unordered (-, *, +) and ordered (1., 2., etc.) lists,
+        including nested ones with indentation.
+        """
+        lines = text.split("\n")
+        result_lines = list(lines)
+        offset = 0
+        offsets = []
+
+        for line in lines:
+            offsets.append(offset)
+            offset += len(line) + 1
+
+        already_ignored: set[int] = set()
+        for r in result.ranges:
+            if r.action == ScrapedAction.IGNORE:
+                for i, off in enumerate(offsets):
+                    line_end = off + len(lines[i])
+                    if off < r.end and line_end > r.start:
+                        already_ignored.add(i)
+
+        for i, line in enumerate(lines):
+            if i in already_ignored:
+                continue
+
+            # Skip lines that are already blanked (tables, blockquotes)
+            if not line.strip():
+                continue
+            if result_lines[i] != line:
+                continue
+
+            # Match: optional whitespace, then list marker
+            # Unordered: -, *, + followed by space
+            # Ordered: digits + . or ) followed by space
+            m = re.match(r"^(\s*(?:[-*+]|\d+[.)])\s+?)", line)
+            if m:
+                marker = m.group(1)
+                # Don't treat '---' (front matter / horizontal rule) as a list
+                rest = line[len(marker):]
+                if marker.strip() in ("-", "*", "+") and rest.startswith(("-", "*", "+")):
+                    # Could be a horizontal rule like --- or ***
+                    if rest.strip() and all(c in "-*_ " for c in rest):
+                        continue
+                start = offsets[i]
+                end = start + len(marker)
+                result.ranges.append(
+                    ScrapedRange(start, end, ScrapedAction.IGNORE, "list_marker")
+                )
+                result_lines[i] = " " * len(marker) + line[len(marker):]
+
+        return "\n".join(result_lines)
+
     def _scrape_display_math(
         self, text: str, result: ScrapedDocument
     ) -> str:
@@ -218,9 +386,17 @@ class MarkdownScraper(BaseScraper):
 
         Inline math acts as a noun in the sentence flow, so we use a dummy
         word (e.g. "Jimmy-0") to preserve grammatical structure.
+
+        Excludes comparison operators like $<$, $>, $<=, $>=$ which are
+        sometimes used in plain text (e.g. SMS language) rather than math.
         """
-        # Match $...$ but not $$...$$ (already processed) and not escaped \$
-        pattern = re.compile(r"(?<!\$)\$(?!\$)(?:[^$\n\\]|\\.)+?\$(?!\$)")
+        # Match $...$ but not:
+        # - $$...$$ (already processed as display math)
+        # - $<$, $>, $<=, $>=$ (comparison operators in plain text)
+        # - escaped \$
+        pattern = re.compile(
+            r"(?<!\$)\$(?!\$)(?![<>]=?)(?:[^$\n\\]|\\.)+?\$(?!\$)"
+        )
 
         def replace(match: re.Match) -> str:
             start, end = match.span()
@@ -329,3 +505,59 @@ class MarkdownScraper(BaseScraper):
             return " " * (end - start)
 
         return pattern.sub(replace, text)
+
+    def _scrape_lazy_continuations(
+        self, text: str, result: ScrapedDocument
+    ) -> str:
+        """Blank leading whitespace on lazy continuation lines.
+
+        In Markdown, a line indented with 2-3 spaces (or a tab) that doesn't
+        start a new structural element is a 'lazy continuation' of the previous
+        list item or blockquote. The indentation is structural, not a typography
+        error, so we blank it to avoid 'esp_debut_ligne' false positives.
+
+        Lines already covered by previous scraping ranges are skipped.
+        Lines with 4+ spaces are indented code blocks (already handled).
+        """
+        lines = text.split("\n")
+        result_lines = list(lines)
+        offset = 0
+        offsets = []
+
+        for line in lines:
+            offsets.append(offset)
+            offset += len(line) + 1
+
+        # Build set of lines whose LEADING WHITESPACE area is already covered
+        # by a previous IGNORE range (code blocks, tables, list markers, etc.).
+        # Inline DUMMY ranges (math, code) don't count — they're mid-line.
+        already_covered: set[int] = set()
+        for r in result.ranges:
+            if r.action != ScrapedAction.IGNORE:
+                continue
+            for i, off in enumerate(offsets):
+                line_end = off + len(lines[i])
+                # Check if the range covers the start of the line (first 4 chars)
+                line_start_area_end = min(off + 4, line_end)
+                if off < r.end and line_start_area_end > r.start:
+                    already_covered.add(i)
+
+        for i, line in enumerate(lines):
+            if not line.strip():
+                continue
+            if i in already_covered:
+                continue
+
+            # Match leading whitespace of 1-3 spaces or a single tab
+            # (4+ spaces = indented code block, already handled)
+            m = re.match(r"^((?: {1,3}|\t)(?=\S))", line)
+            if m:
+                indent = m.group(1)
+                start = offsets[i]
+                end = start + len(indent)
+                result.ranges.append(
+                    ScrapedRange(start, end, ScrapedAction.IGNORE, "lazy_continuation_indent")
+                )
+                result_lines[i] = " " * len(indent) + line[len(indent):]
+
+        return "\n".join(result_lines)

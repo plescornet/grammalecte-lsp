@@ -176,3 +176,74 @@ class TestMarkdownScraper:
         assert "middle" in result.scraped_text
         fenced = [r for r in result.ranges if r.element_type == "code_block_fenced"]
         assert len(fenced) == 2
+
+    def test_table_rows_ignored(self):
+        text = "| Col1 | Col2 |\n|------|------|\n| A    | B    |"
+        result = self.scraper.scrape(text)
+        assert "Col1" not in result.scraped_text
+        assert "A" not in result.scraped_text
+        tables = [r for r in result.ranges if r.element_type == "table_row"]
+        assert len(tables) == 3
+
+    def test_table_with_math_ignored(self):
+        text = "| Formula |\n|---------|\n| $x^2$ |"
+        result = self.scraper.scrape(text)
+        # Entire table is blanked, math inside is not separately scraped
+        assert "x^2" not in result.scraped_text
+        assert any(r.element_type == "table_row" for r in result.ranges)
+
+    def test_list_markers_blanked_content_kept(self):
+        text = "- Item one\n- Item two\n  - Nested item"
+        result = self.scraper.scrape(text)
+        assert "Item one" in result.scraped_text
+        assert "Item two" in result.scraped_text
+        assert "Nested item" in result.scraped_text
+        markers = [r for r in result.ranges if r.element_type == "list_marker"]
+        assert len(markers) == 3
+
+    def test_ordered_list_markers(self):
+        text = "1. First\n2. Second"
+        result = self.scraper.scrape(text)
+        assert "First" in result.scraped_text
+        assert "Second" in result.scraped_text
+        markers = [r for r in result.ranges if r.element_type == "list_marker"]
+        assert len(markers) == 2
+
+    def test_blockquote_marker_blanked_content_kept(self):
+        text = "> Quoted text here"
+        result = self.scraper.scrape(text)
+        assert "Quoted text here" in result.scraped_text
+        assert result.scraped_text.startswith("  ")
+        bq = [r for r in result.ranges if r.element_type == "blockquote_marker"]
+        assert len(bq) == 1
+
+    def test_nested_blockquote(self):
+        text = "> > Deep quote"
+        result = self.scraper.scrape(text)
+        assert "Deep quote" in result.scraped_text
+        bq = [r for r in result.ranges if r.element_type == "blockquote_marker"]
+        assert len(bq) == 1
+
+    def test_lazy_continuation_indent_blanked(self):
+        text = "- Item\n  continuation line"
+        result = self.scraper.scrape(text)
+        assert "continuation line" in result.scraped_text
+        lazy = [r for r in result.ranges if r.element_type == "lazy_continuation_indent"]
+        assert len(lazy) == 1
+
+    def test_math_comparison_operators_not_scraped(self):
+        # $<$ and $> are comparison operators, not math
+        text = "langage SMS (tq / mq / $<$ au milieu)"
+        result = self.scraper.scrape(text)
+        assert "$<$" in result.scraped_text  # NOT scraped as math
+        math = [r for r in result.ranges if r.element_type == "math_inline"]
+        assert len(math) == 0
+
+    def test_math_real_expression_scraped(self):
+        text = "Soit $x^2$ positif."
+        result = self.scraper.scrape(text)
+        assert "x^2" not in result.scraped_text
+        # $x^2$ is 5 chars, "Jimmy-0" (7 chars) is truncated to "Jimmy"
+        assert "Jimmy" in result.scraped_text
+        math = [r for r in result.ranges if r.element_type == "math_inline"]
+        assert len(math) == 1
