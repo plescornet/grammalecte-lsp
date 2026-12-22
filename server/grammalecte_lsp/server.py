@@ -18,6 +18,7 @@ from lsprotocol.types import (
     CodeAction,
     CodeActionKind,
     CodeActionParams,
+    Command,
     Diagnostic,
     DiagnosticSeverity,
     DidChangeTextDocumentParams,
@@ -447,7 +448,11 @@ def code_action(params: CodeActionParams) -> list[CodeAction]:
                         title=f"Ajouter « {word} » au dictionnaire",
                         kind=CodeActionKind.QuickFix,
                         diagnostics=[diagnostic],
-                        data={"action": "add_to_dictionary", "word": word},
+                        command=Command(
+                            title=f"Ajouter « {word} » au dictionnaire",
+                            command="grammalecte.addToDictionary",
+                            arguments=[word],
+                        ),
                     )
                     actions.append(action)
 
@@ -457,53 +462,39 @@ def code_action(params: CodeActionParams) -> list[CodeAction]:
                 title=f"Désactiver la règle « {rule_id} »",
                 kind=CodeActionKind.QuickFix,
                 diagnostics=[diagnostic],
-                data={"action": "disable_rule", "rule_id": rule_id},
+                command=Command(
+                    title=f"Désactiver la règle « {rule_id} »",
+                    command="grammalecte.disableRule",
+                    arguments=[rule_id],
+                ),
             )
             actions.append(action)
 
     return actions
 
 
-@server.feature("codeAction/resolve")
-def code_action_resolve(params: CodeAction) -> CodeAction:
-    """Resolve a code action that was deferred (add to dictionary, disable rule).
+@server.command("grammalecte.addToDictionary")
+def cmd_add_to_dictionary(word: str) -> None:
+    """Add a word to the custom dictionary and persist to external file."""
+    server._append_to_external_file("dictionary", word)
+    server.checker.add_to_dictionary(word)
+    if word not in server._config["dictionary"]:
+        server._config["dictionary"].append(word)
+    logger.info(f"Added '{word}' to dictionary")
+    for uri, doc in server.workspace.text_documents.items():
+        server._check_document(uri, doc.source, doc.language_id)
 
-    Following the ltex-ls-plus pattern: entries are persisted to external
-    files (default: ~/.config/grammalecte/). The in-memory state is also
-    updated and all open documents are re-checked.
-    """
-    data = params.data or {}
-    action_type = data.get("action")
 
-    if action_type == "add_to_dictionary":
-        word = data.get("word", "")
-        if word:
-            # Persist to external file
-            server._append_to_external_file("dictionary", word)
-            # Update in-memory state
-            server.checker.add_to_dictionary(word)
-            if word not in server._config["dictionary"]:
-                server._config["dictionary"].append(word)
-            logger.info(f"Added '{word}' to dictionary")
-            # Re-check all documents
-            for uri, doc in server.workspace.text_documents.items():
-                server._check_document(uri, doc.source, doc.language_id)
-
-    elif action_type == "disable_rule":
-        rule_id = data.get("rule_id", "")
-        if rule_id:
-            # Persist to external file
-            server._append_to_external_file("disabledRules", rule_id)
-            # Update in-memory state
-            server.checker.disable_rule(rule_id)
-            if rule_id not in server._config["disabledRules"]:
-                server._config["disabledRules"].append(rule_id)
-            logger.info(f"Disabled rule '{rule_id}'")
-            # Re-check all documents
-            for uri, doc in server.workspace.text_documents.items():
-                server._check_document(uri, doc.source, doc.language_id)
-
-    return params
+@server.command("grammalecte.disableRule")
+def cmd_disable_rule(rule_id: str) -> None:
+    """Disable a grammar rule and persist to external file."""
+    server._append_to_external_file("disabledRules", rule_id)
+    server.checker.disable_rule(rule_id)
+    if rule_id not in server._config["disabledRules"]:
+        server._config["disabledRules"].append(rule_id)
+    logger.info(f"Disabled rule '{rule_id}'")
+    for uri, doc in server.workspace.text_documents.items():
+        server._check_document(uri, doc.source, doc.language_id)
 
 
 def main() -> None:
