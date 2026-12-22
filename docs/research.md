@@ -205,3 +205,42 @@ Le code Rust :
 - Zed extensions : https://zed.dev/docs/extensions/languages
 - pygls : https://pygls.readthedocs.io/
 - vscode-grammalecte (référence mapping positions) : https://github.com/GreatWizard/vscode-grammalecte
+
+---
+
+## 7. Notes d'implémentation et améliorations futures
+
+### 7.1 Dummy words tronqués pour maths courtes (2026-12-22)
+
+**Constat** : Quand une expression mathématique inline est plus courte que le dummy word
+("Jimmy-0" = 7 chars), le dummy est tronqué. Ex: `$x$` (3 chars) → `Jim`.
+
+**Problème potentiel** : La troncature fait perdre le numéro d'unicité.
+`$x$` et `$y$` (tous deux 3 chars) deviennent tous deux `Jim`.
+Si deux maths courts sont adjacents : "Les Jim Jim variables" → déclenche un `doublon`
+en interne (filtré par `overlaps_scraped()`, donc invisible pour l'utilisateur).
+
+**Comportement actuel** : Acceptable — aucun faux positif visible, tous les artefacts
+sont filtrés.
+
+**Amélioration possible** (si le besoin se fait sentir) : utiliser des dummy courts
+qui préservent le numéro :
+
+| Longueur | Dummy actuel | Dummy proposé |
+|----------|-------------|---------------|
+| 3 chars | `Jim` | `J-0` |
+| 4 chars | `Jimm` | `Ji-0` |
+| 5 chars | `Jimmy` | `Jim-0` |
+| 6 chars | `Jimmy-` | `Jmmy-0` |
+| 7+ chars | `Jimmy-0` | `Jimmy-0` |
+
+### 7.2 Variantes contextuelles des dummy words (ltex-ls)
+
+ltex-ls supporte 3 variantes de dummy selon le contexte grammatical :
+- `dummy` : cas général → `Jimmy-0`
+- `pluralDummy` : si le mot remplacé est pluriel → `Jimmys-0`
+- `vowelDummy` : si précédé d'une élision (l', d', j') → `Ina-0` (pour "l'Ina-0")
+
+Le `DummyGenerator` implémente déjà ces variantes (`plural=True`, `vowel=True`), mais
+la détection automatique du contexte (pluriel, élision) n'est pas encore branchée
+dans le scraper. À faire si des faux positifs apparaissent sur ce point.
