@@ -107,33 +107,83 @@ cp grammalecte-lsp.tar.gz ~/.config/zed/extensions/installed/grammalecte/
 
 ## Configuration
 
-The LSP server accepts configuration via `workspace/didChangeConfiguration`:
+The LSP server accepts configuration via Zed's `settings.json`. All rules are **enabled by default** — you only need to add config to disable things.
+
+### Zed settings.json
 
 ```json
 {
-  "grammalecte": {
-    "enabled": true,
-    "options": {
-      "html": true,
-      "latex": true,
-      "apos": false
-    },
-    "disabledRules": ["doublon"],
-    "dictionary": ["VHDL", "Grammalecte"]
+  "lsp": {
+    "grammalecte-lsp": {
+      "settings": {
+        "grammalecte": {
+          "enabled": true,
+          "options": {
+            "nbsp": false,
+            "typo": false
+          },
+          "disabledRules": ["doublon"],
+          "dictionary": ["VHDL", "Grammalecte", "CQFD"]
+        }
+      }
+    }
   }
 }
 ```
 
+Configuration changes are applied immediately — all open documents are re-checked automatically.
+
 ### Available Grammalecte options
 
-| Group | Options |
-|-------|---------|
-| `basic` | `typo`, `apos`, `esp`, `nbsp`, `tu`, `maj`, `num`, `virg`, `unit`, `nf`, `liga`, `mapos`, `chim`, `ocr` |
-| `gramm` | `conf`, `sgpl`, `gn` |
-| `verbs` | `infi`, `gv`, `ppas`, `imp`, `inte`, `vmode` |
-| `style` | `bs`, `pleo`, `redon1`, `redon2`, `neg` |
-| `misc` | `date`, `mc` |
-| `debug` | `idrule` |
+| Group | Options | Default |
+|-------|---------|---------|
+| `basic` | `typo`, `apos`, `esp`, `nbsp`, `tu`, `maj`, `num`, `virg`, `unit`, `nf`, `liga`, `mapos`, `chim`, `ocr` | all on except `apos`, `mapos` |
+| `gramm` | `conf`, `sgpl`, `gn` | all on |
+| `verbs` | `infi`, `gv`, `ppas`, `imp`, `inte`, `vmode` | all on |
+| `style` | `bs`, `pleo`, `redon1`, `redon2`, `neg` | `bs`, `pleo` on |
+| `misc` | `date`, `mc` | on |
+| `debug` | `idrule` | off |
+
+### Configuration keys
+
+| Key | Type | Description |
+|-----|------|-------------|
+| `enabled` | bool | Enable/disable the checker entirely |
+| `options` | object | Grammalecte rule options (e.g. `{"nbsp": false}`) |
+| `disabledRules` | string[] | Rule IDs to disable (e.g. `["doublon"]`) |
+| `dictionary` | string[] | Words to add to the custom dictionary |
+
+### Examples
+
+**Disable non-breaking space checks** (they don't matter in Markdown rendering):
+```json
+{
+  "lsp": {
+    "grammalecte-lsp": {
+      "settings": {
+        "grammalecte": {
+          "options": { "nbsp": false, "esp": false }
+        }
+      }
+    }
+  }
+}
+```
+
+**Add acronyms to dictionary:**
+```json
+{
+  "lsp": {
+    "grammalecte-lsp": {
+      "settings": {
+        "grammalecte": {
+          "dictionary": ["AJ", "CQFD", "NPI", "PRU", "ARR", "VRR", "HP"]
+        }
+      }
+    }
+  }
+}
+```
 
 ## Testing
 

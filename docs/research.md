@@ -244,3 +244,45 @@ ltex-ls supporte 3 variantes de dummy selon le contexte grammatical :
 Le `DummyGenerator` implémente déjà ces variantes (`plural=True`, `vowel=True`), mais
 la détection automatique du contexte (pluriel, élision) n'est pas encore branchée
 dans le scraper. À faire si des faux positifs apparaissent sur ce point.
+
+### 7.3 Retour terrain : test sur rapport.md réel (2026-12-22)
+
+Test effectué sur `/home/pierrels/Documents/info-lycee-lesage/ds_mp2i/ds1/rapport.md`
+(10.7 Ko, Markdown avec tableaux, maths LaTeX, blocs de code C).
+
+**118 diagnostics publiés**, répartition :
+
+| Catégorie | Count | Verdict |
+|-----------|-------|---------|
+| `esp_milieu_ligne` | 31 | **Faux positif** — tableaux Markdown non scrapés |
+| `nbsp_avant_deux_points` | 34 | Vraie erreur (typographie française) |
+| `spelling` | 15 | Partiellement faux positif — acronymes de tableau (AJ, CQFD, etc.) |
+| `typo_tiret_début_ligne` | 8 | **Faux positif** — marqueurs de liste `- ` pris pour des tirets |
+| `esp_début_ligne` | 8 | **Faux positif** — indentation listes/blockquotes non scrapée |
+| `typo_guillemets` | 7 | Vraie erreur |
+| `typo_tiret_incise2` | 4 | À vérifier |
+| `typo_points_suspension1` | 2 | Vraie erreur |
+| Autres | 9 | Vraies erreurs ou à vérifier |
+
+**Faux positifs identifiés à corriger :**
+
+1. **Tables Markdown** (impact: ~31+15 diagnostics) — Le scraper ne gère pas les
+   tableaux. Les espaces de padding `| AJ       | ...` sont vus par Grammalecte.
+   Fix: détecter les lignes de tableau (`| ... |`), blanker les `|` et le padding,
+   garder le contenu des cellules.
+
+2. **Marqueurs de liste** (impact: ~8 diagnostics) — Les `- `, `* `, `+ ` en début
+   de ligne sont pris pour des tirets de dialogue. Fix: blanker le marqueur de liste.
+
+3. **Blockquotes** (impact: ~8 diagnostics) — Les `> ` en début de ligne ne sont pas
+   scrapés. Fix: blanker le marqueur `> `.
+
+4. **Regex math `$<$`** (impact: 1 diagnostic) — `$<$` (comparaison "inférieur à" en
+   langage SMS) est détecté comme du math inline. Fix: exclure les patterns `$<`,
+   `$>`, `$<=`, `$>=` du regex math.
+
+**Points validés :**
+- Maths LaTeX (`$\forall n \in \mathbb{N}$`, `$P(n)$`, etc.) : correctement scrapées en dummy
+- Blocs de code C fenced : correctement ignorés
+- Code inline (`` `min` ``, `` `max` ``, etc.) : correctement scrapé en dummy
+- URLs de liens : correctement ignorées

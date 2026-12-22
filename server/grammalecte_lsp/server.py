@@ -154,6 +154,26 @@ class GrammalecteLanguageServer(LanguageServer):
 server = GrammalecteLanguageServer()
 
 
+@server.feature("initialize")
+def initialize(params) -> None:
+    """Handle initialization — apply initial configuration from initializationOptions."""
+    opts = getattr(params, "initialization_options", None)
+    if isinstance(opts, dict):
+        grammalecte_settings = opts.get("grammalecte", opts)
+        server._config.update(grammalecte_settings)
+
+        if "options" in grammalecte_settings:
+            server.checker.set_options(grammalecte_settings["options"])
+        if "disabledRules" in grammalecte_settings:
+            for rule_id in grammalecte_settings["disabledRules"]:
+                server.checker.disable_rule(rule_id)
+        if "dictionary" in grammalecte_settings:
+            for word in grammalecte_settings["dictionary"]:
+                server.checker.add_to_dictionary(word)
+
+        logger.info(f"Initial configuration: {server._config}")
+
+
 @server.feature("textDocument/didOpen")
 def did_open(params: DidOpenTextDocumentParams) -> None:
     """Handle document open."""
@@ -196,6 +216,10 @@ def did_change_configuration(params) -> None:
                 server.checker.add_to_dictionary(word)
 
         logger.info(f"Configuration updated: {server._config}")
+
+        # Re-check all open documents with the new configuration
+        for uri, doc in server.workspace.text_documents.items():
+            server._check_document(uri, doc.source, doc.language_id)
 
 
 def main() -> None:
