@@ -8,6 +8,7 @@ Markdown and plain text documents.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 from typing import Optional
@@ -69,7 +70,100 @@ class GrammalecteLanguageServer(LanguageServer):
             },
             "disabledRules": [],
             "dictionary": [],
+            "externalFiles": {
+                "dictionary": [],
+                "disabledRules": [],
+            },
         }
+        # Default external file paths (ltex-ls-plus pattern).
+        # Can be overridden via settings.json.
+        self._default_external_files = {
+            "dictionary": [os.path.expanduser("~/.config/grammalecte/dictionary.txt")],
+            "disabledRules": [os.path.expanduser("~/.config/grammalecte/disabled_rules.txt")],
+        }
+
+    def _get_external_files(self, key: str) -> list[str]:
+        """Get external file paths for a config key, with defaults.
+
+        Returns the user-configured paths if any, otherwise the defaults.
+        Following the ltex-ls-plus pattern.
+        """
+        configured = self._config.get("externalFiles", {}).get(key, [])
+        if configured:
+            return [os.path.expanduser(p) for p in configured]
+        return self._default_external_files.get(key, [])
+
+    def _load_external_files(self) -> None:
+        """Load dictionary words and disabled rules from external files.
+
+        Called on startup and when configuration changes. Files are simple
+        text files with one entry per line (ltex-ls-plus format).
+        Lines starting with # are comments.
+        """
+        # Load dictionary
+        for path in self._get_external_files("dictionary"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        word = line.strip()
+                        if word and not word.startswith("#"):
+                            self.checker.add_to_dictionary(word)
+                            if word not in self._config["dictionary"]:
+                                self._config["dictionary"].append(word)
+                logger.info(f"Loaded dictionary from {path}")
+            except FileNotFoundError:
+                pass  # File doesn't exist yet, will be created on first write
+            except Exception as e:
+                logger.warning(f"Failed to load dictionary from {path}: {e}")
+
+        # Load disabled rules
+        for path in self._get_external_files("disabledRules"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        rule_id = line.strip()
+                        if rule_id and not rule_id.startswith("#"):
+                            self.checker.disable_rule(rule_id)
+                            if rule_id not in self._config["disabledRules"]:
+                                self._config["disabledRules"].append(rule_id)
+                logger.info(f"Loaded disabled rules from {path}")
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                logger.warning(f"Failed to load disabled rules from {path}: {e}")
+
+    def _append_to_external_file(self, key: str, entry: str) -> bool:
+        """Append an entry to the first configured external file.
+
+        Following the ltex-ls-plus pattern: the server writes to the first
+        file listed for the key. Creates the file and parent directories
+        if they don't exist.
+
+        Returns True if the write succeeded.
+        """
+        paths = self._get_external_files(key)
+        if not paths:
+            logger.warning(f"No external file configured for {key}")
+            return False
+
+        path = paths[0]
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            # Check if entry already exists
+            existing = set()
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    existing = {line.strip() for line in f if line.strip()}
+            if entry in existing:
+                return True  # Already there
+
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(entry + "\n")
+            logger.info(f"Appended '{entry}' to {path}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to write to {path}: {e}")
+            return False
 
     def _get_scraper(self, language_id: str):
         """Get or create a scraper for the given language ID."""
@@ -223,6 +317,9 @@ def initialize(params) -> None:
 
         logger.info(f"Initial configuration: {server._config}")
 
+    # Load external files (dictionary, disabled rules) — ltex-ls-plus pattern
+    server._load_external_files()
+
 
 @server.feature("textDocument/didOpen")
 def did_open(params: DidOpenTextDocumentParams) -> None:
@@ -290,6 +387,9 @@ def did_change_configuration(params) -> None:
                 server.checker.add_to_dictionary(word)
 
         logger.info(f"Configuration updated: {server._config}")
+
+        # Reload external files in case paths changed
+        server._load_external_files()
 
         # Re-check all open documents with the new configuration
         for uri, doc in server.workspace.text_documents.items():
@@ -366,17 +466,22 @@ def code_action(params: CodeActionParams) -> list[CodeAction]:
 
 @server.feature("codeAction/resolve")
 def code_action_resolve(params: CodeAction) -> CodeAction:
-    """Resolve a code action that was deferred (add to dictionary, disable rule)."""
+    """Resolve a code action that was deferred (add to dictionary, disable rule).
+
+    Following the ltex-ls-plus pattern: entries are persisted to external
+    files (default: ~/.config/grammalecte/). The in-memory state is also
+    updated and all open documents are re-checked.
+    """
     data = params.data or {}
     action_type = data.get("action")
 
     if action_type == "add_to_dictionary":
         word = data.get("word", "")
         if word:
+            # Persist to external file
+            server._append_to_external_file("dictionary", word)
+            # Update in-memory state
             server.checker.add_to_dictionary(word)
-            # Add to config so it persists
-            if "dictionary" not in server._config:
-                server._config["dictionary"] = []
             if word not in server._config["dictionary"]:
                 server._config["dictionary"].append(word)
             logger.info(f"Added '{word}' to dictionary")
@@ -387,9 +492,10 @@ def code_action_resolve(params: CodeAction) -> CodeAction:
     elif action_type == "disable_rule":
         rule_id = data.get("rule_id", "")
         if rule_id:
+            # Persist to external file
+            server._append_to_external_file("disabledRules", rule_id)
+            # Update in-memory state
             server.checker.disable_rule(rule_id)
-            if "disabledRules" not in server._config:
-                server._config["disabledRules"] = []
             if rule_id not in server._config["disabledRules"]:
                 server._config["disabledRules"].append(rule_id)
             logger.info(f"Disabled rule '{rule_id}'")

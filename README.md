@@ -152,6 +152,37 @@ Configuration changes are applied immediately — all open documents are re-chec
 | `options` | object | Grammalecte rule options (e.g. `{"nbsp": false}`) |
 | `disabledRules` | string[] | Rule IDs to disable (e.g. `["doublon"]`) |
 | `dictionary` | string[] | Words to add to the custom dictionary |
+| `externalFiles` | object | External file paths for persistence (see below) |
+
+### External files (persistence for quick fixes)
+
+Following the **ltex-ls-plus pattern**, quick fixes like "Add to dictionary" and "Disable rule" persist to external text files. Default paths:
+
+- `~/.config/grammalecte/dictionary.txt` — one word per line
+- `~/.config/grammalecte/disabled_rules.txt` — one rule ID per line
+
+These files are read on server startup and merged with settings.json config. Lines starting with `#` are comments.
+
+To override the paths:
+
+```json
+{
+  "lsp": {
+    "grammalecte-lsp": {
+      "settings": {
+        "grammalecte": {
+          "externalFiles": {
+            "dictionary": ["~/.my-dict.txt", "./project-words.txt"],
+            "disabledRules": ["./project-rules.txt"]
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+The server writes to the **first** file in each list (ltex-ls-plus behavior). Project-local paths (e.g. `./project-words.txt`) can be committed to git for team sharing.
 
 ### Examples
 
