@@ -73,7 +73,105 @@ Restart Zed. Open a `.md` or `.txt` file — diagnostics appear automatically.
 ./scripts/install.sh --flatpak  # Flatpak Zed
 ```
 
-## Configuration
+## Using with other editors
+
+The LSP server is a standalone Python package — any LSP-compatible editor can use it.
+
+### Install the server
+
+```bash
+pip install grammalecte-lsp        # From PyPI (when published)
+# or
+git clone https://github.com/plescornet/grammalecte-lsp.git
+cd grammalecte-lsp/server && pip install -e .
+```
+
+Verify the installation:
+```bash
+grammalecte-lsp --version
+grammalecte-lsp --check myfile.md   # Test outside LSP mode
+```
+
+### Neovim (with nvim-lspconfig)
+
+```lua
+-- ~/.config/nvim/after/lsp/grammalecte.lua
+return {
+  cmd = { "grammalecte-lsp" },
+  filetypes = { "markdown", "text", "plaintex" },
+  root_markers = { ".git" },
+  settings = {
+    grammalecte = {
+      options = { nbsp = false },
+      dictionary = { "VHDL", "CQFD" },
+    },
+  },
+}
+```
+
+Or with `lspconfig` directly:
+```lua
+require("lspconfig").grammalecte_lsp.setup({
+  cmd = { "grammalecte-lsp" },
+  filetypes = { "markdown", "text" },
+})
+```
+
+### Helix
+
+Add to `~/.config/helix/languages.toml`:
+```toml
+[[language]]
+name = "markdown"
+language-servers = ["grammalecte-lsp"]
+
+[language-server.grammalecte-lsp]
+command = "grammalecte-lsp"
+```
+
+### VS Code
+
+Use a generic LSP client extension, or create a minimal extension with:
+```json
+{
+  "contributes": {
+    "configuration": {
+      "grammalecte.trace.server": { "type": "string", "default": "off" }
+    }
+  }
+}
+```
+And point the LSP client to `grammalecte-lsp` as the server command.
+
+### Emacs (with eglot)
+
+```elisp
+(add-to-list 'eglot-server-programs
+             '((text-mode markdown-mode) . ("grammalecte-lsp")))
+```
+
+### Generic configuration (all editors)
+
+The server accepts configuration via LSP `initializationOptions` and `workspace/didChangeConfiguration`. The expected format:
+
+```json
+{
+  "grammalecte": {
+    "enabled": true,
+    "options": { "nbsp": false, "typo": true },
+    "disabledRules": ["doublon"],
+    "dictionary": ["VHDL", "CQFD"],
+    "externalFiles": {
+      "dictionary": ["~/.config/grammalecte/dictionary.txt"],
+      "disabledRules": ["~/.config/grammalecte/disabled_rules.txt"]
+    }
+  }
+}
+```
+
+Or without the `grammalecte` wrapper key (the server accepts both formats).
+
+## Configuration (Zed)
 
 All rules are **enabled by default**. Add config to Zed's `settings.json` to customize:
 

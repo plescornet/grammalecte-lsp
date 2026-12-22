@@ -35,11 +35,6 @@ from pygls.lsp.server import LanguageServer
 from .checker import GrammalecteChecker, GrammalecteError
 from .scraping import MarkdownScraper, PlainTextScraper, ScrapedDocument
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
-    stream=sys.stderr,
-)
 logger = logging.getLogger("grammalecte-lsp")
 
 # Language ID → scraper class mapping
@@ -499,8 +494,96 @@ def cmd_disable_rule(rule_id: str) -> None:
 
 def main() -> None:
     """Entry point for the LSP server."""
+    import argparse
+
+    from . import __version__
+
+    parser = argparse.ArgumentParser(
+        prog="grammalecte-lsp",
+        description="LSP server for French grammar and spelling checking with Grammalecte.",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {__version__}",
+    )
+    parser.add_argument(
+        "--check",
+        metavar="FILE",
+        help="Check a file and print diagnostics to stdout (non-LSP mode, for testing).",
+    )
+    args = parser.parse_args()
+
+    if args.check:
+        _cli_check(args.check)
+        return
+
+    # Configure logging only for LSP mode (keep stdout clean for CLI commands)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
+        stream=sys.stderr,
+    )
+
     logger.info("Starting Grammalecte LSP server...")
     server.start_io()
+
+
+def _cli_check(filepath: str) -> None:
+    """Check a file outside LSP mode — useful for testing and debugging."""
+    import json
+    from pathlib import Path
+
+    path = Path(filepath)
+    if not path.exists():
+        print(f"Error: file not found: {filepath}", file=sys.stderr)
+        sys.exit(1)
+
+    text = path.read_text(encoding="utf-8")
+    language_id = "markdown" if path.suffix in (".md", ".markdown") else "plaintext"
+
+    scraper = server._get_scraper(language_id)
+    scraped = scraper.scrape(text)
+
+    all_errors = server.checker.check_text(scraped.scraped_text)
+    diagnostics = server._errors_to_diagnostics(text, all_errors, scraped)
+
+    # Also check cell segments
+    for segment in scraped.cell_segments:
+        cell_errors = server.checker.check_text(segment.text)
+        for error in cell_errors:
+            mapped = GrammalecteError(
+                start=segment.original_start + error.start,
+                end=segment.original_start + error.end,
+                message=error.message,
+                rule_id=error.rule_id,
+                error_type=error.error_type,
+                suggestions=error.suggestions,
+                url=error.url,
+                color=error.color,
+            )
+            diagnostics.extend(
+                server._errors_to_diagnostics(text, [mapped], scraped, filter_scraped=False)
+            )
+
+    result = {
+        "file": filepath,
+        "language": language_id,
+        "diagnostics": [
+            {
+                "line": d.range.start.line + 1,
+                "column": d.range.start.character + 1,
+                "end_line": d.range.end.line + 1,
+                "end_column": d.range.end.character + 1,
+                "code": d.code,
+                "severity": str(d.severity),
+                "message": d.message,
+            }
+            for d in diagnostics
+        ],
+        "count": len(diagnostics),
+    }
+    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
