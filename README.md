@@ -1,5 +1,3 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
-
 # grammalecte-lsp
 
 French grammar and spelling checking for [Zed](https://zed.dev), powered by [Grammalecte](https://grammalecte.net). Designed as a lightweight alternative to LanguageTool/ltex for French text.
