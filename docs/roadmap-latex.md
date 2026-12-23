@@ -111,7 +111,6 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
 - [x] **Règles désactivées par défaut pour LaTeX** : `nbsp_avant_*`, `nbsp_ajout_avant_*`, `unit_nbsp_*` (gérées par babel)
   - Configurable via `latexDisabledRules`
 - [x] **Cache scraper invalidé** quand la config change
-- [x] **Résultat** : 84% de réduction des faux positifs sur chapitre-ALG.tex (971 → 152 erreurs)
 
 ### Phase 4 — Quick fixes LaTeX (v0.3.1) — 🔜 PROCHAIN
 
@@ -226,10 +225,11 @@ Format : `prototype=action` une par ligne, `#` pour commentaires.
 
 ## Known issues (v0.3.0)
 
-Sur chapitre-ALG.tex (~103K caractères) avec config utilisateur :
-- **971 erreurs** sans config → **152 erreurs** avec config (**84% de réduction**)
+Sur un document LaTeX réel avec config utilisateur :
+- Réduction significative des faux positifs grâce à la configuration des commandes
+  et environnements personnalisés
 - Erreurs restantes, dont :
-  - Texte anglais dans `\dictum{...}` → Grammalecte est français uniquement (voir "Futur / non prévu")
-  - Termes techniques et noms propres (`backtracking`, `Karatsuba`, `Lomuto`...) → dictionnaire utilisateur
-  - Mots français absents du dictionnaire Grammalecte (`satisfaisabilité`, `noeuds`...)
+  - Texte anglais dans les citations → Grammalecte est français uniquement (voir "Futur / non prévu")
+  - Termes techniques et noms propres → dictionnaire utilisateur
+  - Mots français absents du dictionnaire Grammalecte
   - Quelques vraies fautes de grammaire/typo (légitimes)

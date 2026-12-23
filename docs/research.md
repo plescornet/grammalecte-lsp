@@ -247,8 +247,7 @@ dans le scraper. À faire si des faux positifs apparaissent sur ce point.
 
 ### 7.3 Retour terrain : test sur rapport.md réel (2026-12-22)
 
-Test effectué sur `/home/pierrels/Documents/info-lycee-lesage/ds_mp2i/ds1/rapport.md`
-(10.7 Ko, Markdown avec tableaux, maths LaTeX, blocs de code C).
+Test effectué sur un document Markdown réel (10.7 Ko, avec tableaux, maths LaTeX, blocs de code C).
 
 **118 diagnostics publiés**, répartition :
 

@@ -23,9 +23,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Action "default" on known commands: blank command name, keep argument content
   (previously the entire command was left unchanged)
 
-### Result
-- 84% reduction in false positives on real chapter (971 → 152 errors on chapitre-ALG.tex)
-
 ## [0.2.0] — 2026-12-23
 
 ### Added

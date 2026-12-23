@@ -41,7 +41,7 @@ impl GrammalecteExtension {
 
         // 3. Hardcoded fallback paths — worktree.which() may not find the
         // binary inside the Flatpak sandbox where PATH differs.
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/home/pierrels".into());
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/root".into());
         let fallbacks = [
             format!("{}/.local/bin/grammalecte-lsp", home),
             format!("{}/.var/app/dev.zed.Zed/data/python/bin/grammalecte-lsp", home),

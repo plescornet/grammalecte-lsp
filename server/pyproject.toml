@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "GPL-3.0" }
 authors = [
-    { name = "Pierre Le Scornet", email = "pierre.le-scornet@ac-rennes.fr" },
+    { name = "Pierre Le Scornet" },
 ]
 keywords = ["grammalecte", "lsp", "french", "grammar", "spell-checker"]
 classifiers = [
