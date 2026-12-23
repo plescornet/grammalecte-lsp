@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] — 2026-12-23
+
+### Added
+- **User configuration for LaTeX** (Phase 3 of the LaTeX roadmap)
+  - `latexCommands` setting: override command actions (`\zcref{}=dummy`, `\ocaml{}=ignore`)
+  - `latexEnvironments` setting: override environment actions (`ocamlcode=ignore`)
+  - External files: `~/.config/grammalecte/latex_commands.txt` and `latex_environments.txt`
+  - Format: `prototype=action` per line, `#` for comments
+- **LaTeX-specific disabled rules**: `nbsp_avant_*`, `nbsp_ajout_avant_*`, `unit_nbsp_*`
+  disabled by default for LaTeX documents (handled by babel in rendered output)
+  - Configurable via `latexDisabledRules`
+- User config merges with ltex-ls defaults (user entries take priority)
+- Scraper cache invalidated on configuration change
+
+### Fixed
+- Action "default" on known commands: blank command name, keep argument content
+  (previously the entire command was left unchanged)
+
+### Result
+- 84% reduction in false positives on real chapter (971 → 152 errors on chapitre-ALG.tex)
+
+## [0.2.0] — 2026-12-23
+
+### Added
+- **LaTeX support** with the same defaults as ltex-ls (Phases 1-2 of the LaTeX roadmap)
+  - `LatexScraper`: character-by-character scanner (like ltex-ls), offset-preserving
+  - 642 command signatures extracted from ltex-ls Kotlin sources
+  - 11 default environments + 102 babel language mappings
+  - Actions: `Ignore` (blank all), `Dummy` (replace with `Jimmy-N`), `Default` (blank name, keep args)
+- LaTeX language added to Zed extension
+- Handling of: comments (`%`), inline math (`$...$`, `\(...\)`), display math (`$$...$$`, `\[...\]`),
+  math environments, verbatim environments, `\begin{env}`/`\end{env}`, `\item`, orphan braces
+- Leading whitespace blanked (eliminates `esp_debut_ligne` false positives)
+- `~` (non-breaking space) replaced with regular space
+- 20 new LaTeX tests (65 total)
+- LaTeX roadmap: `docs/roadmap-latex.md`
+
+### Fixed
+- Missing `[lib]` section in `extension.toml` — Zed was not loading the WASM binary,
+  so the LSP was never registered for LaTeX files
+- Hardcoded binary path fallbacks in WASM extension — `worktree.which()` may fail
+  inside the Flatpak sandbox where PATH differs from the host
+
 ## [0.1.1] — 2026-12-22
 
 ### Added
