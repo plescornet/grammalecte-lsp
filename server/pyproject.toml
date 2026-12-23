@@ -1,6 +1,6 @@
 [project]
 name = "grammalecte-lsp"
-version = "0.2.0"
+version = "0.3.0"
 description = "LSP server for French grammar checking with Grammalecte"
 readme = "README.md"
 requires-python = ">=3.10"

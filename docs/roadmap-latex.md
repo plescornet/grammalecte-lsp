@@ -77,37 +77,43 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
   - **11 environnements** + **102 mappings babel**
 - [x] **Tests** : 20 tests LaTeX (65 au total)
 
-### Phase 3 — Configuration utilisateur (v0.3.0) — 🔜 PROCHAIN
+### Phase 3 — Configuration utilisateur (v0.3.0) — ✅ FAIT
 
-- [ ] **Settings `latexCommands`** dans settings.json :
+- [x] **Settings `latexCommands`** dans settings.json :
   ```json
   {
     "grammalecte": {
       "latexCommands": {
-        "\\cite{}": "dummy",
-        "\\mycommand{}": "ignore",
-        "\\textbf{}": "default"
+        "\\zcref{}": "dummy",
+        "\\ocaml{}": "ignore",
+        "\\enquote{}": "default"
       }
     }
   }
   ```
-- [ ] **Settings `latexEnvironments`** :
+- [x] **Settings `latexEnvironments`** :
   ```json
   {
     "grammalecte": {
       "latexEnvironments": {
-        "lstlisting": "ignore",
-        "mycustomenv": "ignore",
-        "quote": "default"
+        "ocamlcode": "ignore",
+        "competences": "default"
       }
     }
   }
   ```
-- [ ] **Merge** : config utilisateur écrase les défauts (pattern ltex-ls)
-- [ ] **Persistance** : quick fix "Toujours ignorer \commande" → external file
-- [ ] **Règles désactivées par défaut pour LaTeX** : `nbsp_avant_double_ponctuation`, `nbsp_avant_deux_points` (gérées par babel)
+- [x] **Merge** : config utilisateur écrase les défauts (pattern ltex-ls)
+  - Implémenté via `_build_command_map(user_commands)` et `_build_env_actions(user_environments)`
+  - Les entrées utilisateur remplacent les défauts avec la même signature
+- [x] **Fichiers externes** : `~/.config/grammalecte/latex_commands.txt` et `latex_environments.txt`
+  - Format `prototype=action` une par ligne, `#` pour commentaires
+  - Chargés au démarrage et au changement de config
+- [x] **Règles désactivées par défaut pour LaTeX** : `nbsp_avant_*`, `nbsp_ajout_avant_*`, `unit_nbsp_*` (gérées par babel)
+  - Configurable via `latexDisabledRules`
+- [x] **Cache scraper invalidé** quand la config change
+- [x] **Résultat** : 84% de réduction des faux positifs sur chapitre-ALG.tex (971 → 152 erreurs)
 
-### Phase 4 — Quick fixes LaTeX (v0.2.1)
+### Phase 4 — Quick fixes LaTeX (v0.3.1) — 🔜 PROCHAIN
 
 - [ ] **« Ignorer \commande »** sur un faux positif → ajoute à `latexCommands` en `ignore`
 - [ ] **« Ignorer l'environnement »** → ajoute à `latexEnvironments` en `ignore`

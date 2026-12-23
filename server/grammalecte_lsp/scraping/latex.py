@@ -83,22 +83,52 @@ def _parse_prototype(prototype: str) -> tuple[str, list[str]]:
     return name, arg_types
 
 
-def _build_command_map() -> dict[str, list[tuple[list[str], str, bool, bool, bool]]]:
+def _normalize_action(action: str) -> str:
+    """Normalize action string to canonical form (Ignore/Dummy/Default)."""
+    a = action.strip().lower()
+    if a == "ignore":
+        return "Ignore"
+    if a == "dummy":
+        return "Dummy"
+    return "Default"
+
+
+def _build_command_map(
+    user_commands: Optional[dict[str, str]] = None,
+) -> dict[str, list[tuple[list[str], str, bool, bool, bool]]]:
     """Build lookup: command_name -> [(arg_types, action, plural, vowel, has_star), ...].
 
-    Sorted by total length (args + star) descending so longest match wins.
+    Starts from ltex-ls defaults, then applies user overrides.
+    User entries replace defaults with the same (name, arg_types, has_star) signature.
+    Sorted by (has_star desc, arg_count desc) so most specific first.
     """
-    command_map: dict[str, list[tuple[list[str], str, bool, bool, bool]]] = {}
+    # Use a dict keyed by (name, arg_types_tuple, has_star) for dedup/override
+    entries: dict[tuple[str, tuple[str, ...], bool], tuple[list[str], str, bool, bool, bool]] = {}
 
     for prototype, action, plural, vowel in DEFAULT_COMMANDS:
         name, arg_types = _parse_prototype(prototype)
         if not name:
             continue
-        # Check if prototype has a star
         has_star = "*" in prototype.split(name, 1)[-1] if name in prototype else False
+        key = (name, tuple(arg_types), has_star)
+        entries[key] = (arg_types, action, plural, vowel, has_star)
+
+    # Apply user overrides
+    if user_commands:
+        for prototype, action in user_commands.items():
+            name, arg_types = _parse_prototype(prototype)
+            if not name:
+                continue
+            has_star = "*" in prototype.split(name, 1)[-1] if name in prototype else False
+            key = (name, tuple(arg_types), has_star)
+            entries[key] = (arg_types, _normalize_action(action), False, False, has_star)
+
+    # Convert to command_map format
+    command_map: dict[str, list[tuple[list[str], str, bool, bool, bool]]] = {}
+    for (name, _, _), entry in entries.items():
         if name not in command_map:
             command_map[name] = []
-        command_map[name].append((arg_types, action, plural, vowel, has_star))
+        command_map[name].append(entry)
 
     # Sort by (has_star desc, arg_count desc) so most specific first
     for name in command_map:
@@ -109,27 +139,47 @@ def _build_command_map() -> dict[str, list[tuple[list[str], str, bool, bool, boo
     return command_map
 
 
-_COMMAND_MAP = _build_command_map()
+def _build_env_actions(
+    user_environments: Optional[dict[str, str]] = None,
+) -> dict[str, str]:
+    """Build environment name -> action map from defaults + user overrides."""
+    env_actions: dict[str, str] = {}
 
-# Build environment action map from defaults
-_ENV_ACTIONS: dict[str, str] = {}
-for name, action in DEFAULT_ENVIRONMENTS:
-    clean = name
-    if clean.startswith("\\begin{"):
-        clean = clean[7:]
-    if clean.endswith("}"):
-        clean = clean[:-1]
-    if clean.endswith("[]"):
-        clean = clean[:-2]
-    _ENV_ACTIONS[clean] = action
+    for name, action in DEFAULT_ENVIRONMENTS:
+        clean = name
+        if clean.startswith("\\begin{"):
+            clean = clean[7:]
+        if clean.endswith("}"):
+            clean = clean[:-1]
+        if clean.endswith("[]"):
+            clean = clean[:-2]
+        env_actions[clean] = action
+
+    # Apply user overrides
+    if user_environments:
+        for name, action in user_environments.items():
+            env_actions[name] = _normalize_action(action)
+
+    return env_actions
 
 
 class LatexScraper(BaseScraper):
-    """Scraper for LaTeX documents using a character-by-character scanner."""
+    """Scraper for LaTeX documents using a character-by-character scanner.
+
+    Config options (passed via `config` dict):
+    - `latexCommands`: dict of prototype -> action ("ignore"/"dummy"/"default")
+      e.g. {"\\\\zcref{}": "dummy", "\\\\DPR{}": "ignore"}
+    - `latexEnvironments`: dict of env_name -> action
+      e.g. {"competences": "default", "exo": "ignore"}
+    """
 
     def __init__(self, config: Optional[dict] = None, language: str = "fr") -> None:
         super().__init__(language=language)
         self.config = config or {}
+        user_commands = self.config.get("latexCommands")
+        user_environments = self.config.get("latexEnvironments")
+        self._command_map = _build_command_map(user_commands)
+        self._env_actions = _build_env_actions(user_environments)
 
     def scrape(self, text: str) -> ScrapedDocument:
         self.dummy_generator.reset()
@@ -350,8 +400,8 @@ class LatexScraper(BaseScraper):
             return end
 
         # --- Known commands from defaults ---
-        if command_name in _COMMAND_MAP:
-            signatures = _COMMAND_MAP[command_name]
+        if command_name in self._command_map:
+            signatures = self._command_map[command_name]
             best_end = -1
             best_action = "Ignore"
             best_plural = False
@@ -372,12 +422,16 @@ class LatexScraper(BaseScraper):
             if best_end > -1:
                 if best_action == "Ignore":
                     self._blank_range(chars, start, best_end, result, "latex_command")
+                    return best_end
                 elif best_action == "Dummy":
                     dummy = self.dummy_generator.generate(
                         plural=best_plural, vowel=best_vowel
                     )
                     self._dummy_range(chars, start, best_end, dummy, result, "latex_command")
-                return best_end
+                    return best_end
+                else:  # Default: blank command name only, keep argument content
+                    self._blank_range(chars, start, command_end, result, "latex_command_name")
+                    return command_end
 
         # --- Unknown command: blank name only, keep arguments ---
         self._blank_range(chars, start, command_end, result, "latex_command_name")
@@ -424,8 +478,8 @@ class LatexScraper(BaseScraper):
                 self._blank_range(chars, start, full_end, result, "verbatim_env_begin")
                 mode_stack.append(("ignore", env_name, start))
                 return full_end
-            elif env_name in _ENV_ACTIONS:
-                action = _ENV_ACTIONS[env_name]
+            elif env_name in self._env_actions:
+                action = self._env_actions[env_name]
                 if action == "Ignore":
                     self._blank_range(chars, start, full_end, result, "env_begin")
                     mode_stack.append(("ignore", env_name, start))

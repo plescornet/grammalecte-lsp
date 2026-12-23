@@ -432,3 +432,92 @@ class TestLatexScraper:
         assert "Intro" in result.scraped_text
         assert "italic" in result.scraped_text
         assert "Some" in result.scraped_text
+
+    # --- User config tests (Phase 3) ---
+
+    def test_user_command_override_ignore(self):
+        """User can set a custom command to 'ignore'."""
+        from grammalecte_lsp.scraping import LatexScraper
+        scraper = LatexScraper(config={"latexCommands": {"\\zcref{}": "ignore"}})
+        text = "Voir \\zcref{cha:LP} pour details"
+        result = scraper.scrape(text)
+        assert "zcref" not in result.scraped_text
+        assert "cha:LP" not in result.scraped_text
+        assert "Voir" in result.scraped_text
+        assert "pour details" in result.scraped_text
+
+    def test_user_command_override_dummy(self):
+        """User can set a custom command to 'dummy'."""
+        from grammalecte_lsp.scraping import LatexScraper
+        scraper = LatexScraper(config={"latexCommands": {"\\DPR{}": "dummy"}})
+        text = "La strategie \\DPR{} est efficace"
+        result = scraper.scrape(text)
+        assert "DPR" not in result.scraped_text
+        assert "Jimmy-" in result.scraped_text
+        assert "La strategie" in result.scraped_text
+        assert "est efficace" in result.scraped_text
+
+    def test_user_command_override_default(self):
+        """User can set a known command to 'default' (keep args)."""
+        from grammalecte_lsp.scraping import LatexScraper
+        # \cite is Dummy by default, user overrides to 'default' (keep arg content)
+        scraper = LatexScraper(config={"latexCommands": {"\\cite{}": "default"}})
+        text = "Voir \\cite{dupont2023} pour details"
+        result = scraper.scrape(text)
+        assert "cite" not in result.scraped_text
+        # With 'default', the argument content is kept (braces blanked)
+        assert "dupont2023" in result.scraped_text
+
+    def test_user_command_with_optional_arg(self):
+        """User config supports prototypes with optional args []."""
+        from grammalecte_lsp.scraping import LatexScraper
+        scraper = LatexScraper(config={"latexCommands": {"\\mycmd[]{}": "ignore"}})
+        text = "Text \\mycmd[opt]{arg} after"
+        result = scraper.scrape(text)
+        assert "mycmd" not in result.scraped_text
+        assert "opt" not in result.scraped_text
+        assert "arg" not in result.scraped_text
+        assert "Text" in result.scraped_text
+        assert "after" in result.scraped_text
+
+    def test_user_command_case_insensitive_action(self):
+        """Action names are case-insensitive."""
+        from grammalecte_lsp.scraping import LatexScraper
+        scraper = LatexScraper(config={"latexCommands": {"\\foo{}": "DUMMY"}})
+        text = "A \\foo{bar} B"
+        result = scraper.scrape(text)
+        assert "foo" not in result.scraped_text
+        assert "bar" not in result.scraped_text
+        assert "Jimmy-" in result.scraped_text
+
+    def test_user_environment_override_ignore(self):
+        """User can set a custom environment to 'ignore'."""
+        from grammalecte_lsp.scraping import LatexScraper
+        scraper = LatexScraper(config={"latexEnvironments": {"competences": "ignore"}})
+        text = "\\begin{competences}\nSavoir faire des choses\n\\end{competences}\nTexte normal."
+        result = scraper.scrape(text)
+        assert "Savoir faire" not in result.scraped_text
+        assert "Texte normal" in result.scraped_text
+
+    def test_user_environment_override_default(self):
+        """User can set an environment to 'default' (keep content)."""
+        from grammalecte_lsp.scraping import LatexScraper
+        # verbatim is Ignore by default, user overrides to 'default'
+        scraper = LatexScraper(config={"latexEnvironments": {"myenv": "default"}})
+        text = "\\begin{myenv}\nContenu a verifier\n\\end{myenv}"
+        result = scraper.scrape(text)
+        assert "myenv" not in result.scraped_text
+        assert "Contenu a verifier" in result.scraped_text
+
+    def test_user_config_does_not_affect_defaults(self):
+        """User config for one command doesn't affect other defaults."""
+        from grammalecte_lsp.scraping import LatexScraper
+        scraper = LatexScraper(config={"latexCommands": {"\\zcref{}": "ignore"}})
+        # \cite should still be Dummy (default)
+        text = "Voir \\cite{ref} et \\zcref{label}"
+        result = scraper.scrape(text)
+        assert "cite" not in result.scraped_text
+        assert "ref" not in result.scraped_text  # \cite still Dummy
+        assert "Jimmy-" in result.scraped_text
+        assert "zcref" not in result.scraped_text
+        assert "label" not in result.scraped_text  # \zcref is Ignore

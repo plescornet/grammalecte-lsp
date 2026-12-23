@@ -53,7 +53,7 @@ class GrammalecteLanguageServer(LanguageServer):
     """LSP server for Grammalecte grammar checking."""
 
     def __init__(self) -> None:
-        super().__init__("grammalecte-lsp", "0.2.0")
+        super().__init__("grammalecte-lsp", "0.3.0")
         self.checker = GrammalecteChecker()
         self._scrapers: dict[str, PlainTextScraper | MarkdownScraper | LatexScraper] = {}
         self._debounce_timers: dict[str, threading.Timer] = {}
@@ -68,9 +68,23 @@ class GrammalecteLanguageServer(LanguageServer):
             },
             "disabledRules": [],
             "dictionary": [],
+            "latexCommands": {},
+            "latexEnvironments": {},
+            # Rules disabled by default for LaTeX documents (handled by babel
+            # in the rendered output). Can be overridden via settings.
+            "latexDisabledRules": [
+                "nbsp_avant_double_ponctuation",
+                "nbsp_ajout_avant_double_ponctuation",
+                "nbsp_avant_deux_points",
+                "nbsp_ajout_avant_deux_points",
+                "unit_nbsp_avant_unités1",
+                "unit_nbsp_avant_unités3",
+            ],
             "externalFiles": {
                 "dictionary": [],
                 "disabledRules": [],
+                "latexCommands": [],
+                "latexEnvironments": [],
             },
         }
         # Default external file paths (ltex-ls-plus pattern).
@@ -78,6 +92,8 @@ class GrammalecteLanguageServer(LanguageServer):
         self._default_external_files = {
             "dictionary": [os.path.expanduser("~/.config/grammalecte/dictionary.txt")],
             "disabledRules": [os.path.expanduser("~/.config/grammalecte/disabled_rules.txt")],
+            "latexCommands": [os.path.expanduser("~/.config/grammalecte/latex_commands.txt")],
+            "latexEnvironments": [os.path.expanduser("~/.config/grammalecte/latex_environments.txt")],
         }
 
     def _get_external_files(self, key: str) -> list[str]:
@@ -130,6 +146,49 @@ class GrammalecteLanguageServer(LanguageServer):
             except Exception as e:
                 logger.warning(f"Failed to load disabled rules from {path}: {e}")
 
+        # Load LaTeX command overrides: format "prototype=action" per line
+        for path in self._get_external_files("latexCommands"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        if "=" in line:
+                            prototype, _, action = line.partition("=")
+                            prototype = prototype.strip()
+                            action = action.strip()
+                            if prototype and action:
+                                self._config["latexCommands"][prototype] = action
+                logger.info(f"Loaded LaTeX commands from {path}")
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                logger.warning(f"Failed to load LaTeX commands from {path}: {e}")
+
+        # Load LaTeX environment overrides: format "env_name=action" per line
+        for path in self._get_external_files("latexEnvironments"):
+            try:
+                with open(path, "r", encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line or line.startswith("#"):
+                            continue
+                        if "=" in line:
+                            name, _, action = line.partition("=")
+                            name = name.strip()
+                            action = action.strip()
+                            if name and action:
+                                self._config["latexEnvironments"][name] = action
+                logger.info(f"Loaded LaTeX environments from {path}")
+            except FileNotFoundError:
+                pass
+            except Exception as e:
+                logger.warning(f"Failed to load LaTeX environments from {path}: {e}")
+
+        # Invalidate scraper cache so LaTeX scrapers are rebuilt with new config
+        self._scrapers.clear()
+
     def _append_to_external_file(self, key: str, entry: str) -> bool:
         """Append an entry to the first configured external file.
 
@@ -169,7 +228,14 @@ class GrammalecteLanguageServer(LanguageServer):
         if lang not in self._scrapers:
             scraper_cls = SCRAPERS.get(lang, PlainTextScraper)
             doc_language = self._config.get("language", "fr")
-            self._scrapers[lang] = scraper_cls(language=doc_language)
+            if scraper_cls is LatexScraper:
+                latex_config = {
+                    "latexCommands": self._config.get("latexCommands", {}),
+                    "latexEnvironments": self._config.get("latexEnvironments", {}),
+                }
+                self._scrapers[lang] = scraper_cls(config=latex_config, language=doc_language)
+            else:
+                self._scrapers[lang] = scraper_cls(language=doc_language)
         return self._scrapers[lang]
 
     def _offset_to_position(self, text: str, offset: int) -> Position:
@@ -257,6 +323,14 @@ class GrammalecteLanguageServer(LanguageServer):
         scraped = scraper.scrape(text)
 
         errors = self.checker.check_text(scraped.scraped_text)
+
+        # Filter LaTeX-specific default disabled rules (e.g. nbsp handled by babel)
+        lang = language_id.lower()
+        if lang in ("latex", "tex"):
+            latex_disabled = set(self._config.get("latexDisabledRules", []))
+            if latex_disabled:
+                errors = [e for e in errors if e.rule_id not in latex_disabled]
+
         diagnostics = self._errors_to_diagnostics(text, errors, scraped)
 
         # Check table cell segments independently.
@@ -388,6 +462,10 @@ def did_change_configuration(params) -> None:
 
         # Reload external files in case paths changed
         server._load_external_files()
+
+        # Invalidate scraper cache if LaTeX config changed
+        if "latexCommands" in grammalecte_settings or "latexEnvironments" in grammalecte_settings:
+            server._scrapers.clear()
 
         # Re-check all open documents with the new configuration
         for uri, doc in server.workspace.text_documents.items():
