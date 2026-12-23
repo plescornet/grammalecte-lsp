@@ -7,6 +7,10 @@ authors = ["Pierre Le Scornet <pierre.le-scornet@ac-rennes.fr>"]
 repository = "https://github.com/plescornet/grammalecte-lsp"
 license = "GPL-3.0"
 
+[lib]
+kind = "Rust"
+version = "0.7.0"
+
 [language_servers.grammalecte-lsp]
 name = "Grammalecte LSP"
 languages = [
