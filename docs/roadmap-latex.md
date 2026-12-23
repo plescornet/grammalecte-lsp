@@ -1,4 +1,4 @@
-# Roadmap LaTeX — v0.2.0
+# Roadmap LaTeX — v0.3.0
 
 Support LaTeX avec un niveau de customisation comparable à ltex-ls.
 
@@ -120,7 +120,7 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
 - [ ] **« Remplacer par dummy »** → ajoute en `dummy`
 - [ ] Persistance via `~/.config/grammalecte/latex_commands.txt` et `latex_environments.txt`
 
-### Phase 5 — Finitions (v0.2.x)
+### Phase 5 — Finitions (v0.4.x)
 
 - [ ] **Support babel** : détection `\begin{otherlanguage}{english}` → change la langue
 - [ ] **Support beamer** : `\begin{frame}`, `\frametitle`, `\begin{block}`
@@ -128,6 +128,43 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
 - [ ] **Support minted/listings** : options de configuration du package
 - [ ] **Détection du mode math dans le texte** : `\(`, `\)`, `$` escapés `\$`
 - [ ] **Tests** : suite de tests sur des documents LaTeX réels
+
+### Phase 6 — Magic comments (v0.5.0)
+
+Permettre à l'utilisateur de désactiver la vérification sur des zones du document
+via des commentaires spéciaux, sur le modèle ltex-ls (`% ltex: enabled=false`).
+
+- [ ] **`% grammalecte: disable`** / **`% grammalecte: enable`** — désactiver/réactiver
+  la vérification à partir de cette ligne (bloc délimité par deux commentaires)
+- [ ] **`% grammalecte: disable-next-line`** — ignorer uniquement la ligne suivante
+- [ ] **`% grammalecte: disable-file`** — désactiver tout le fichier
+  (doit apparaître dans les premières lignes)
+- [ ] Support Markdown : `<!-- grammalecte: disable -->` / `<!-- grammalecte: enable -->`
+- [ ] Les zones désactivées sont blankées (offset-preserving) et les diagnostics
+  qui les chevauchent sont filtrés
+
+---
+
+## Futur / non prévu
+
+### Support de l'anglais (et autres langues)
+
+**Grammalecte est un correcteur uniquement français.** Il n'y a pas de moteur
+grammatical anglais, pas de dictionnaire anglais, pas de support multilingue.
+Le package ne contient qu'un dossier `fr/`.
+
+Conséquence : tout texte anglais dans les documents (citations `\dictum{...}`,
+termes techniques, etc.) génère des faux positifs "Mot inconnu".
+
+**Solutions de contournement :**
+- Ajouter les mots anglais récurrents à `~/.config/grammalecte/dictionary.txt`
+- Utiliser les magic comments (Phase 6) pour désactiver les zones en anglais
+- Garder ltex/LanguageTool en parallèle pour le texte anglais
+- Le support babel (Phase 5) permettra de détecter les changements de langue
+  et d'ignorer automatiquement les blocs dans une autre langue
+
+**Décision** : ne pas implémenter de moteur anglais. Grammalecte reste un outil
+français. Pour le multilingue, utiliser ltex-ls en complément.
 
 ---
 
@@ -187,13 +224,12 @@ Format : `prototype=action` une par ligne, `#` pour commentaires.
 
 ---
 
-## Known issues (v0.2.0)
+## Known issues (v0.3.0)
 
-Sur un vrai chapitre (~103K caractères) :
-- **2555 erreurs** détectées par Grammalecte
-- **1261 filtrées** comme artefacts de blanking (48%)
-- **1294 erreurs réelles** restantes, dont :
-  - Texte anglais dans `\dictum{...}` → légitime, l'utilisateur doit changer la langue
-  - `cha:LP` de `\zcref{cha:LP}` → commande custom, configurable en Phase 3
-  - `nbsp_avant_*` avant `;`/`:` → gérées par babel, à désactiver pour LaTeX (Phase 3)
-  - Commandes custom non configurées (`\DPR`, `\grandO`, `\LPformule`, etc.) → Phase 3
+Sur chapitre-ALG.tex (~103K caractères) avec config utilisateur :
+- **971 erreurs** sans config → **152 erreurs** avec config (**84% de réduction**)
+- Erreurs restantes, dont :
+  - Texte anglais dans `\dictum{...}` → Grammalecte est français uniquement (voir "Futur / non prévu")
+  - Termes techniques et noms propres (`backtracking`, `Karatsuba`, `Lomuto`...) → dictionnaire utilisateur
+  - Mots français absents du dictionnaire Grammalecte (`satisfaisabilité`, `noeuds`...)
+  - Quelques vraies fautes de grammaire/typo (légitimes)
