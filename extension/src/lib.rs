@@ -10,7 +10,8 @@ impl GrammalecteExtension {
     /// Priority:
     /// 1. Custom path from LSP settings (lsp.grammalecte-lsp.binary)
     /// 2. `grammalecte-lsp` in PATH (installed via pip)
-    /// 3. Python module: `python3 -m grammalecte_lsp.server`
+    /// 3. Hardcoded fallback paths (Flatpak + system)
+    /// 4. Python module: `python3 -m grammalecte_lsp.server`
     fn language_server_command(
         &mut self,
         language_server_id: &LanguageServerId,
@@ -38,7 +39,26 @@ impl GrammalecteExtension {
             });
         }
 
-        // 3. Fall back to `python3 -m grammalecte_lsp.server`
+        // 3. Hardcoded fallback paths — worktree.which() may not find the
+        // binary inside the Flatpak sandbox where PATH differs.
+        let home = std::env::var("HOME").unwrap_or_else(|_| "/home/pierrels".into());
+        let fallbacks = [
+            format!("{}/.local/bin/grammalecte-lsp", home),
+            format!("{}/.var/app/dev.zed.Zed/data/python/bin/grammalecte-lsp", home),
+            "/usr/local/bin/grammalecte-lsp".into(),
+            "/usr/bin/grammalecte-lsp".into(),
+        ];
+        for path in &fallbacks {
+            if worktree.which(path) == Some(path.clone()) || std::path::Path::new(path).exists() {
+                return Ok(Command {
+                    command: path.clone(),
+                    args: vec![],
+                    env: vec![],
+                });
+            }
+        }
+
+        // 4. Fall back to `python3 -m grammalecte_lsp.server`
         let python = worktree
             .which("python3")
             .or_else(|| worktree.which("python"))
