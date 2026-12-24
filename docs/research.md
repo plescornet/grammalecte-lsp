@@ -1,5 +1,10 @@
 # Recherche : LSP Grammalecte pour Zed
 
+> **Note** : document de recherche initiale, rédigé au démarrage du projet (POC, décembre 2026).
+> Il décrit l'état de l'art et les choix techniques de l'époque — certaines sections sont
+> aujourd'hui obsolètes (ex. cible WASM `wasm32-wasip1`, remplacée par `wasm32-wasip2`).
+> Pour l'état actuel du projet, voir le [README](../README.md) et le [CHANGELOG](../CHANGELOG.md).
+
 ## 1. Grammalecte — API et intégration
 
 ### 1.1 Deux façons d'utiliser Grammalecte en Python
@@ -245,7 +250,7 @@ Le `DummyGenerator` implémente déjà ces variantes (`plural=True`, `vowel=True
 la détection automatique du contexte (pluriel, élision) n'est pas encore branchée
 dans le scraper. À faire si des faux positifs apparaissent sur ce point.
 
-### 7.3 Retour terrain : test sur rapport.md réel (2026-12-22)
+### 7.3 Retour terrain : test sur document réel (2026-12-22)
 
 Test effectué sur un document Markdown réel (10.7 Ko, avec tableaux, maths LaTeX, blocs de code C).
 

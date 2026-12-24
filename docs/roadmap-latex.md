@@ -1,6 +1,9 @@
-# Roadmap LaTeX — v0.3.0
+# Roadmap LaTeX
 
 Support LaTeX avec un niveau de customisation comparable à ltex-ls.
+
+> **État actuel : v0.3.0 publiée** — phases 1 à 3 terminées (parser, signatures, configuration utilisateur).
+> Prochaine étape : **phase 4 — quick fixes LaTeX (v0.3.1)**.
 
 ## Analyse de l'existant
 

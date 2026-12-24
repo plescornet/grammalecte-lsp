@@ -4,15 +4,17 @@ French grammar and spelling checking for [Zed](https://zed.dev), powered by [Gra
 
 > **Disclaimer:** This is an independent, unofficial project. Its author has no affiliation with, endorsement from, or connection to the [Grammalecte](https://grammalecte.net) project or its authors.
 
-**Version 0.1.1** — Plain text & Markdown support. LaTeX planned.
+**Version 0.3.0** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
 
 ## Features
 
 - **Plain text** — full grammar and spelling checking
 - **Markdown** — smart scraping: code blocks, inline code, math (`$...$`), tables, links, images, HTML, front matter are handled without false positives
+- **LaTeX** — character-by-character scanner with the same defaults as ltex-ls: 642 command signatures, 11 environments, 102 babel language mappings. Comments, inline/display math, verbatim and math environments are handled automatically
+- **LaTeX user configuration** — override any command/environment action (`ignore`, `dummy`, `default`) via settings or external files, ltex-ls style
 - **Table cells** — each cell is checked independently (no cross-cell interference)
 - **Quick fixes** — apply Grammalecte suggestions, add words to dictionary, disable rules
-- **Persistent config** — dictionary and disabled rules persist across sessions via external files (ltex-ls-plus pattern)
+- **Persistent config** — dictionary, disabled rules and LaTeX overrides persist across sessions via external files (ltex-ls-plus pattern)
 - **Dummy words** — inline code and math replaced by language-aware placeholders (`Jimmy-0` in French) to preserve sentence structure
 
 ## Quick Start (build from source)
@@ -66,7 +68,7 @@ cp extension/target/wasm32-wasip2/release/grammalecte_lsp.wasm "$ZED_DIR/extensi
 flatpak run --command=sh dev.zed.Zed -c "pip3 install --user --break-system-packages -e ~/path/to/grammalecte-lsp/server"
 ```
 
-Restart Zed. Open a `.md` or `.txt` file — diagnostics appear automatically.
+Restart Zed. Open a `.md`, `.txt` or `.tex` file — diagnostics appear automatically.
 
 ### Using the install script
 
@@ -100,7 +102,7 @@ grammalecte-lsp --check myfile.md   # Test outside LSP mode
 -- ~/.config/nvim/after/lsp/grammalecte.lua
 return {
   cmd = { "grammalecte-lsp" },
-  filetypes = { "markdown", "text", "plaintex" },
+  filetypes = { "markdown", "text", "plaintex", "tex" },
   root_markers = { ".git" },
   settings = {
     grammalecte = {
@@ -115,7 +117,7 @@ Or with `lspconfig` directly:
 ```lua
 require("lspconfig").grammalecte_lsp.setup({
   cmd = { "grammalecte-lsp" },
-  filetypes = { "markdown", "text" },
+  filetypes = { "markdown", "text", "tex" },
 })
 ```
 
@@ -125,6 +127,10 @@ Add to `~/.config/helix/languages.toml`:
 ```toml
 [[language]]
 name = "markdown"
+language-servers = ["grammalecte-lsp"]
+
+[[language]]
+name = "latex"
 language-servers = ["grammalecte-lsp"]
 
 [language-server.grammalecte-lsp]
@@ -149,7 +155,7 @@ And point the LSP client to `grammalecte-lsp` as the server command.
 
 ```elisp
 (add-to-list 'eglot-server-programs
-             '((text-mode markdown-mode) . ("grammalecte-lsp")))
+             '((text-mode markdown-mode latex-mode) . ("grammalecte-lsp")))
 ```
 
 ### Generic configuration (all editors)
@@ -165,7 +171,9 @@ The server accepts configuration via LSP `initializationOptions` and `workspace/
     "dictionary": ["VHDL", "CQFD"],
     "externalFiles": {
       "dictionary": ["~/.config/grammalecte/dictionary.txt"],
-      "disabledRules": ["~/.config/grammalecte/disabled_rules.txt"]
+      "disabledRules": ["~/.config/grammalecte/disabled_rules.txt"],
+      "latexCommands": ["~/.config/grammalecte/latex_commands.txt"],
+      "latexEnvironments": ["~/.config/grammalecte/latex_environments.txt"]
     }
   }
 }
@@ -199,6 +207,56 @@ All rules are **enabled by default**. Add config to Zed's `settings.json` to cus
 
 Changes apply immediately — open documents are re-checked automatically.
 
+### LaTeX configuration
+
+LaTeX commands and environments follow the **ltex-ls defaults** (642 command signatures, 11 environments). Override any of them, or declare your own:
+
+```json
+{
+  "lsp": {
+    "grammalecte-lsp": {
+      "settings": {
+        "grammalecte": {
+          "latexCommands": {
+            "\\zcref{}": "dummy",
+            "\\ocaml{}": "ignore",
+            "\\enquote{}": "default"
+          },
+          "latexEnvironments": {
+            "ocamlcode": "ignore",
+            "competences": "default"
+          }
+        }
+      }
+    }
+  }
+}
+```
+
+**Actions:**
+
+| Action | Command | Environment |
+|--------|---------|-------------|
+| `default` | Name blanked, arguments kept (checked) | Arguments blanked, content kept (checked) |
+| `ignore` | Whole command + arguments blanked | Everything blanked (args + content) |
+| `dummy` | Replaced by a dummy word (`Jimmy-N`) | — |
+
+**Command prototype format:** `\cite{}`, `\cite[]{}`, `\href{}{}`, `\Autocites()()[][]{}()`
+- `{}` = mandatory argument (braces), `[]` = optional argument (brackets), `()` = parentheses
+- `*` suffix for starred variants (e.g. `\cite*{}`)
+
+User entries override the defaults for the same signature. Unknown commands default to `default` (name blanked, arguments checked).
+
+**LaTeX-specific disabled rules:** six nbsp rules (`nbsp_avant_*`, `nbsp_ajout_avant_*`, `unit_nbsp_*`) are disabled by default on LaTeX documents, because babel handles them in the rendered output. Override via `latexDisabledRules`:
+
+```json
+{
+  "grammalecte": {
+    "latexDisabledRules": ["nbsp_avant_deux_points"]
+  }
+}
+```
+
 ### Quick fixes
 
 Right-click on a diagnostic (or `Ctrl+.`):
@@ -211,12 +269,14 @@ Right-click on a diagnostic (or `Ctrl+.`):
 
 ### External files (persistence)
 
-Quick fixes persist to external text files (ltex-ls-plus pattern):
+Configuration persists to external text files (ltex-ls-plus pattern):
 
 - `~/.config/grammalecte/dictionary.txt` — one word per line
 - `~/.config/grammalecte/disabled_rules.txt` — one rule ID per line
+- `~/.config/grammalecte/latex_commands.txt` — one `prototype=action` per line (e.g. `\zcref{}=dummy`)
+- `~/.config/grammalecte/latex_environments.txt` — one `name=action` per line (e.g. `ocamlcode=ignore`)
 
-Override paths via `externalFiles` in settings. Project-local paths (e.g. `./project-words.txt`) can be committed to git for team sharing.
+`#` starts a comment in the LaTeX files. Override paths via `externalFiles` in settings. Project-local paths (e.g. `./project-words.txt`) can be committed to git for team sharing.
 
 ### Grammalecte options
 
@@ -238,7 +298,7 @@ Override paths via `externalFiles` in settings. Project-local paths (e.g. `./pro
 └─────────────┘                       │
                              ┌────────▼─────────┐
                              │  Scraping layer  │
-                             │  (Markdown, ...) │
+                             │ Markdown, LaTeX  │
                              └────────┬─────────┘
                                       │
                              ┌────────▼─────────┐
@@ -267,19 +327,24 @@ cargo build --release --target wasm32-wasip2
 
 ## Roadmap
 
-### v0.1.x — Plain text & Markdown (current)
-- [x] Plain text checking
-- [x] Markdown scraping (code, math, tables, lists, blockquotes, links, images, HTML)
-- [x] Independent table cell checking
-- [x] Quick fixes (suggestions, dictionary, disable rule)
-- [x] Persistent config via external files
-- [x] 45 tests
+### Released
 
-### v0.2.0 — LaTeX support (planned)
-- [ ] LaTeX scraper (commands, environments, math blocks)
-- [ ] Configurable ignore/dummy/default rules per command (like `ltex.latex.commands`)
-- [ ] Configurable ignore/default rules per environment
-- [ ] Math environment detection (`\[...\]`, `\begin{equation}...`)
+- **v0.1.x** — Plain text & Markdown: scraping (code, math, tables, lists, blockquotes, links, images, HTML), independent table cell checking, quick fixes, persistent config via external files
+- **v0.2.0** — LaTeX support: character-by-character scraper, 642 command signatures + 11 environments from ltex-ls defaults, `ignore`/`dummy`/`default` actions, math & verbatim detection
+- **v0.3.0** — LaTeX user configuration: `latexCommands` / `latexEnvironments` settings + external files, user config overrides defaults, LaTeX-specific disabled rules
+
+### Next
+
+- **v0.3.1** — LaTeX quick fixes: "Ignore \command" / "Ignore environment" / "Replace with dummy" code actions, persisted to the external files
+- **v0.4.x** — Finishing touches: babel (`otherlanguage` blocks), beamer, tikz, minted/listings options
+- **v0.5.0** — Magic comments: `% grammalecte: disable` / `enable` / `disable-next-line` / `disable-file`, Markdown `<!-- grammalecte: disable -->`
+
+See [docs/roadmap-latex.md](docs/roadmap-latex.md) for the detailed LaTeX roadmap.
+
+### Future / not planned
+
+- **English (and other languages)** — Grammalecte is a French-only checker. No English grammar engine or dictionary is planned; use ltex/LanguageTool alongside for English text
+- **Zed registry publication** — under consideration; requires packaging the Python server as standalone downloadable binaries
 
 ## License
 
