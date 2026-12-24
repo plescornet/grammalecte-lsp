@@ -2,6 +2,8 @@
 
 French grammar and spelling checking for [Zed](https://zed.dev), powered by [Grammalecte](https://grammalecte.net). Designed as a lightweight alternative to LanguageTool/ltex for French text.
 
+> **Disclaimer:** This is an independent, unofficial project. Its author has no affiliation with, endorsement from, or connection to the [Grammalecte](https://grammalecte.net) project or its authors.
+
 **Version 0.1.1** — Plain text & Markdown support. LaTeX planned.
 
 ## Features
