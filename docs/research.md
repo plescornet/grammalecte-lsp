@@ -252,41 +252,19 @@ dans le scraper. À faire si des faux positifs apparaissent sur ce point.
 
 ### 7.3 Retour terrain : test sur document réel (2026-12-22)
 
-Test effectué sur un document Markdown réel (10.7 Ko, avec tableaux, maths LaTeX, blocs de code C).
+Test effectué sur un document Markdown réel (tableaux, maths LaTeX, blocs de code).
 
-**118 diagnostics publiés**, répartition :
+**Faux positifs identifiés** (tous corrigés depuis — voir CHANGELOG v0.1.1) :
 
-| Catégorie | Count | Verdict |
-|-----------|-------|---------|
-| `esp_milieu_ligne` | 31 | **Faux positif** — tableaux Markdown non scrapés |
-| `nbsp_avant_deux_points` | 34 | Vraie erreur (typographie française) |
-| `spelling` | 15 | Partiellement faux positif — acronymes de tableau (AJ, CQFD, etc.) |
-| `typo_tiret_début_ligne` | 8 | **Faux positif** — marqueurs de liste `- ` pris pour des tirets |
-| `esp_début_ligne` | 8 | **Faux positif** — indentation listes/blockquotes non scrapée |
-| `typo_guillemets` | 7 | Vraie erreur |
-| `typo_tiret_incise2` | 4 | À vérifier |
-| `typo_points_suspension1` | 2 | Vraie erreur |
-| Autres | 9 | Vraies erreurs ou à vérifier |
+1. **Tables Markdown** — les espaces de padding des cellules étaient vus par
+   Grammalecte. Fix : détection des lignes de tableau, blanking des `|` et du
+   padding, contenu des cellules gardé et vérifié indépendamment.
+2. **Marqueurs de liste** — les `- `, `* `, `+ ` en début de ligne étaient pris
+   pour des tirets de dialogue. Fix : blanking du marqueur de liste.
+3. **Blockquotes** — les `> ` en début de ligne n'étaient pas scrapés.
+   Fix : blanking du marqueur `> `.
+4. **Regex math trop permissive** — `$<$` (comparaison) était détecté comme du
+   math inline. Fix : exclusion des patterns `$<`, `$>`, `$<=`, `$>=`.
 
-**Faux positifs identifiés à corriger :**
-
-1. **Tables Markdown** (impact: ~31+15 diagnostics) — Le scraper ne gère pas les
-   tableaux. Les espaces de padding `| AJ       | ...` sont vus par Grammalecte.
-   Fix: détecter les lignes de tableau (`| ... |`), blanker les `|` et le padding,
-   garder le contenu des cellules.
-
-2. **Marqueurs de liste** (impact: ~8 diagnostics) — Les `- `, `* `, `+ ` en début
-   de ligne sont pris pour des tirets de dialogue. Fix: blanker le marqueur de liste.
-
-3. **Blockquotes** (impact: ~8 diagnostics) — Les `> ` en début de ligne ne sont pas
-   scrapés. Fix: blanker le marqueur `> `.
-
-4. **Regex math `$<$`** (impact: 1 diagnostic) — `$<$` (comparaison "inférieur à" en
-   langage SMS) est détecté comme du math inline. Fix: exclure les patterns `$<`,
-   `$>`, `$<=`, `$>=` du regex math.
-
-**Points validés :**
-- Maths LaTeX (`$\forall n \in \mathbb{N}$`, `$P(n)$`, etc.) : correctement scrapées en dummy
-- Blocs de code C fenced : correctement ignorés
-- Code inline (`` `min` ``, `` `max` ``, etc.) : correctement scrapé en dummy
-- URLs de liens : correctement ignorées
+**Points validés :** maths LaTeX, blocs de code fenced, code inline et URLs
+de liens correctement scrapés.

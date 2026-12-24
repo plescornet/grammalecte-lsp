@@ -2,8 +2,8 @@
 
 Support LaTeX avec un niveau de customisation comparable à ltex-ls.
 
-> **État actuel : v0.3.0 publiée** — phases 1 à 3 terminées (parser, signatures, configuration utilisateur).
-> Prochaine étape : **phase 4 — quick fixes LaTeX (v0.3.1)**.
+> **État actuel : v0.3.1 publiée** — phases 1 à 3 terminées (parser, signatures, configuration utilisateur).
+> Prochaine étape : **phase 4 — quick fixes LaTeX (v0.3.2)**.
 
 ## Analyse de l'existant
 
@@ -115,7 +115,7 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
   - Configurable via `latexDisabledRules`
 - [x] **Cache scraper invalidé** quand la config change
 
-### Phase 4 — Quick fixes LaTeX (v0.3.1) — 🔜 PROCHAIN
+### Phase 4 — Quick fixes LaTeX (v0.3.2) — 🔜 PROCHAIN
 
 - [ ] **« Ignorer \commande »** sur un faux positif → ajoute à `latexCommands` en `ignore`
 - [ ] **« Ignorer l'environnement »** → ajoute à `latexEnvironments` en `ignore`
@@ -226,7 +226,7 @@ Format : `prototype=action` une par ligne, `#` pour commentaires.
 
 ---
 
-## Known issues (v0.3.0)
+## Known issues (v0.3.1)
 
 Sur un document LaTeX réel avec config utilisateur :
 - Réduction significative des faux positifs grâce à la configuration des commandes

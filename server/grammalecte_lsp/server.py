@@ -11,6 +11,7 @@ import logging
 import os
 import sys
 import threading
+from pathlib import Path
 from typing import Optional
 from urllib.parse import unquote, urlparse
 
@@ -53,7 +54,7 @@ class GrammalecteLanguageServer(LanguageServer):
     """LSP server for Grammalecte grammar checking."""
 
     def __init__(self) -> None:
-        super().__init__("grammalecte-lsp", "0.3.0")
+        super().__init__("grammalecte-lsp", "0.3.1")
         self.checker = GrammalecteChecker()
         self._scrapers: dict[str, PlainTextScraper | MarkdownScraper | LatexScraper] = {}
         self._debounce_timers: dict[str, threading.Timer] = {}
@@ -609,10 +610,19 @@ def main() -> None:
     server.start_io()
 
 
+def _detect_language_id(path: Path) -> str:
+    """Detect the language id from a file path (CLI mode)."""
+    suffix = path.suffix.lower()
+    if suffix in (".md", ".markdown"):
+        return "markdown"
+    if suffix in (".tex", ".latex"):
+        return "latex"
+    return "plaintext"
+
+
 def _cli_check(filepath: str) -> None:
     """Check a file outside LSP mode — useful for testing and debugging."""
     import json
-    from pathlib import Path
 
     path = Path(filepath)
     if not path.exists():
@@ -620,12 +630,27 @@ def _cli_check(filepath: str) -> None:
         sys.exit(1)
 
     text = path.read_text(encoding="utf-8")
-    language_id = "markdown" if path.suffix in (".md", ".markdown") else "plaintext"
+    language_id = _detect_language_id(path)
+
+    # Load persistent configuration (dictionary, disabled rules, LaTeX
+    # overrides) so CLI output matches LSP behavior.
+    server._load_external_files()
+
+    if not server.checker.is_available and not server.checker.ensure_installed():
+        print("Error: Grammalecte is not available", file=sys.stderr)
+        sys.exit(1)
 
     scraper = server._get_scraper(language_id)
     scraped = scraper.scrape(text)
 
     all_errors = server.checker.check_text(scraped.scraped_text)
+
+    # Filter LaTeX-specific disabled rules, like the LSP path does
+    if language_id in ("latex", "tex"):
+        latex_disabled = set(server._config.get("latexDisabledRules", []))
+        if latex_disabled:
+            all_errors = [e for e in all_errors if e.rule_id not in latex_disabled]
+
     diagnostics = server._errors_to_diagnostics(text, all_errors, scraped)
 
     # Also check cell segments

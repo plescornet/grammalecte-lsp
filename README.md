@@ -4,7 +4,7 @@ French grammar and spelling checking for [Zed](https://zed.dev), powered by [Gra
 
 > **Disclaimer:** This is an independent, unofficial project. Its author has no affiliation with, endorsement from, or connection to the [Grammalecte](https://grammalecte.net) project or its authors.
 
-**Version 0.3.0** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
+**Version 0.3.1** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
 
 ## Features
 
@@ -332,10 +332,11 @@ cargo build --release --target wasm32-wasip2
 - **v0.1.x** — Plain text & Markdown: scraping (code, math, tables, lists, blockquotes, links, images, HTML), independent table cell checking, quick fixes, persistent config via external files
 - **v0.2.0** — LaTeX support: character-by-character scraper, 642 command signatures + 11 environments from ltex-ls defaults, `ignore`/`dummy`/`default` actions, math & verbatim detection
 - **v0.3.0** — LaTeX user configuration: `latexCommands` / `latexEnvironments` settings + external files, user config overrides defaults, LaTeX-specific disabled rules
+- **v0.3.1** — CLI `--check` detects LaTeX files and matches LSP behavior (persistent config, `latexDisabledRules`)
 
 ### Next
 
-- **v0.3.1** — LaTeX quick fixes: "Ignore \command" / "Ignore environment" / "Replace with dummy" code actions, persisted to the external files
+- **v0.3.2** — LaTeX quick fixes: "Ignore \command" / "Ignore environment" / "Replace with dummy" code actions, persisted to the external files
 - **v0.4.x** — Finishing touches: babel (`otherlanguage` blocks), beamer, tikz, minted/listings options
 - **v0.5.0** — Magic comments: `% grammalecte: disable` / `enable` / `disable-next-line` / `disable-file`, Markdown `<!-- grammalecte: disable -->`
 

@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] — 2026-12-24
+
+### Fixed
+- CLI `--check` now detects LaTeX files (`.tex`, `.latex`) and uses the LaTeX
+  scraper instead of plain text
+- CLI `--check` now loads the persistent configuration (dictionary, disabled
+  rules, LaTeX overrides from external files) and applies `latexDisabledRules`,
+  so its output matches LSP behavior
+
+### Changed
+- Docs: research notes lightened (qualitative findings only, no metrics),
+  README and roadmap updated to reflect the current state
+
 ## [0.3.0] — 2026-12-23
 
 ### Added
