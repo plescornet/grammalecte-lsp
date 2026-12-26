@@ -54,7 +54,7 @@ class GrammalecteLanguageServer(LanguageServer):
     """LSP server for Grammalecte grammar checking."""
 
     def __init__(self) -> None:
-        super().__init__("grammalecte-lsp", "0.3.1")
+        super().__init__("grammalecte-lsp", "0.3.2")
         self.checker = GrammalecteChecker()
         self._scrapers: dict[str, PlainTextScraper | MarkdownScraper | LatexScraper] = {}
         self._debounce_timers: dict[str, threading.Timer] = {}
@@ -222,6 +222,74 @@ class GrammalecteLanguageServer(LanguageServer):
         except Exception as e:
             logger.error(f"Failed to write to {path}: {e}")
             return False
+
+    def _upsert_external_file_entry(self, key: str, entry: str) -> bool:
+        """Insert or replace a 'field=value' entry in the first external file.
+
+        Used for LaTeX command/environment overrides: re-applying an action
+        on the same command replaces the existing line instead of
+        duplicating it. Comments and other lines are preserved.
+        """
+        paths = self._get_external_files(key)
+        if not paths:
+            logger.warning(f"No external file configured for {key}")
+            return False
+
+        path = paths[0]
+        field = entry.partition("=")[0].strip()
+        try:
+            dirpath = os.path.dirname(path)
+            if dirpath:
+                os.makedirs(dirpath, exist_ok=True)
+            lines: list[str] = []
+            if os.path.exists(path):
+                with open(path, "r", encoding="utf-8") as f:
+                    lines = f.read().splitlines()
+            for idx, line in enumerate(lines):
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#"):
+                    continue
+                if stripped.partition("=")[0].strip() == field:
+                    lines[idx] = entry
+                    break
+            else:
+                lines.append(entry)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("\n".join(lines) + "\n")
+            logger.info(f"Upserted '{entry}' in {path}")
+            return True
+        except Exception as e:
+            logger.error(f"Failed to write to {path}: {e}")
+            return False
+
+    def _recheck_open_documents(self) -> None:
+        """Re-check all open documents (after a configuration change)."""
+        for uri, doc in self.workspace.text_documents.items():
+            self._check_document(uri, doc.source, doc.language_id)
+
+    def set_latex_command(self, prototype: str, action: str) -> None:
+        """Persist a LaTeX command action override and re-check open documents."""
+        action = action.strip().lower()
+        if action not in ("ignore", "dummy", "default"):
+            logger.warning(f"Unknown LaTeX action '{action}', using 'default'")
+            action = "default"
+        self._upsert_external_file_entry("latexCommands", f"{prototype}={action}")
+        self._config.setdefault("latexCommands", {})[prototype] = action
+        self._scrapers.clear()
+        logger.info(f"LaTeX command '{prototype}' -> {action}")
+        self._recheck_open_documents()
+
+    def set_latex_environment(self, name: str, action: str) -> None:
+        """Persist a LaTeX environment action override and re-check documents."""
+        action = action.strip().lower()
+        if action not in ("ignore", "dummy", "default"):
+            logger.warning(f"Unknown LaTeX action '{action}', using 'default'")
+            action = "default"
+        self._upsert_external_file_entry("latexEnvironments", f"{name}={action}")
+        self._config.setdefault("latexEnvironments", {})[name] = action
+        self._scrapers.clear()
+        logger.info(f"LaTeX environment '{name}' -> {action}")
+        self._recheck_open_documents()
 
     def _get_scraper(self, language_id: str):
         """Get or create a scraper for the given language ID."""
@@ -546,6 +614,47 @@ def code_action(params: CodeActionParams) -> list[CodeAction]:
             )
             actions.append(action)
 
+        # LaTeX quick fixes: act on the enclosing command or environment
+        doc = server.workspace.get_text_document(doc_uri)
+        if doc is not None and doc.language_id.lower() in ("latex", "tex"):
+            scraper = server._get_scraper(doc.language_id)
+            if isinstance(scraper, LatexScraper):
+                offset = doc.offset_at_position(diagnostic.range.start)
+                context = scraper.find_context(doc.source, offset)
+                if context.command_prototype:
+                    display = f"\\{context.command_name}" if context.command_name else context.command_prototype
+                    actions.append(CodeAction(
+                        title=f"Ignorer la commande « {display} »",
+                        kind=CodeActionKind.QuickFix,
+                        diagnostics=[diagnostic],
+                        command=Command(
+                            title=f"Ignorer la commande « {display} »",
+                            command="grammalecte.setLatexCommand",
+                            arguments=[context.command_prototype, "ignore"],
+                        ),
+                    ))
+                    actions.append(CodeAction(
+                        title=f"Remplacer la commande « {display} » par un dummy",
+                        kind=CodeActionKind.QuickFix,
+                        diagnostics=[diagnostic],
+                        command=Command(
+                            title=f"Remplacer la commande « {display} » par un dummy",
+                            command="grammalecte.setLatexCommand",
+                            arguments=[context.command_prototype, "dummy"],
+                        ),
+                    ))
+                if context.environment:
+                    actions.append(CodeAction(
+                        title=f"Ignorer l'environnement « {context.environment} »",
+                        kind=CodeActionKind.QuickFix,
+                        diagnostics=[diagnostic],
+                        command=Command(
+                            title=f"Ignorer l'environnement « {context.environment} »",
+                            command="grammalecte.setLatexEnvironment",
+                            arguments=[context.environment, "ignore"],
+                        ),
+                    ))
+
     return actions
 
 
@@ -571,6 +680,18 @@ def cmd_disable_rule(rule_id: str) -> None:
     logger.info(f"Disabled rule '{rule_id}'")
     for uri, doc in server.workspace.text_documents.items():
         server._check_document(uri, doc.source, doc.language_id)
+
+
+@server.command("grammalecte.setLatexCommand")
+def cmd_set_latex_command(prototype: str, action: str) -> None:
+    """Persist a LaTeX command action (ignore/dummy/default) and re-check."""
+    server.set_latex_command(prototype, action)
+
+
+@server.command("grammalecte.setLatexEnvironment")
+def cmd_set_latex_environment(name: str, action: str) -> None:
+    """Persist a LaTeX environment action (ignore/default) and re-check."""
+    server.set_latex_environment(name, action)
 
 
 def main() -> None:

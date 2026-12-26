@@ -2,8 +2,8 @@
 
 Support LaTeX avec un niveau de customisation comparable à ltex-ls.
 
-> **État actuel : v0.3.1 publiée** — phases 1 à 3 terminées (parser, signatures, configuration utilisateur).
-> Prochaine étape : **phase 4 — quick fixes LaTeX (v0.3.2)**.
+> **État actuel : v0.3.2 publiée** — phases 1 à 4 terminées (parser, signatures, configuration utilisateur, quick fixes).
+> Prochaine étape : **phase 5 — finitions (v0.4.x)** : babel, beamer, tikz, minted/listings.
 
 ## Analyse de l'existant
 
@@ -115,12 +115,15 @@ La customisation se fait via les settings ltex (`ltex.latex.commands`, `ltex.lat
   - Configurable via `latexDisabledRules`
 - [x] **Cache scraper invalidé** quand la config change
 
-### Phase 4 — Quick fixes LaTeX (v0.3.2) — 🔜 PROCHAIN
+### Phase 4 — Quick fixes LaTeX (v0.3.2) — ✅ FAIT
 
-- [ ] **« Ignorer \commande »** sur un faux positif → ajoute à `latexCommands` en `ignore`
-- [ ] **« Ignorer l'environnement »** → ajoute à `latexEnvironments` en `ignore`
-- [ ] **« Remplacer par dummy »** → ajoute en `dummy`
-- [ ] Persistance via `~/.config/grammalecte/latex_commands.txt` et `latex_environments.txt`
+- [x] **« Ignorer \commande »** sur un faux positif → ajoute à `latexCommands` en `ignore`
+- [x] **« Ignorer l'environnement »** → ajoute à `latexEnvironments` en `ignore`
+- [x] **« Remplacer par dummy »** → ajoute en `dummy`
+- [x] Persistance via `~/.config/grammalecte/latex_commands.txt` et `latex_environments.txt`
+  - Upsert : ré-appliquer une action remplace la ligne existante (pas de doublon)
+  - Détection de la commande/environnement la plus interne (commandes imbriquées supportées)
+  - Re-vérification immédiate des documents ouverts après le changement
 
 ### Phase 5 — Finitions (v0.4.x)
 
@@ -226,7 +229,7 @@ Format : `prototype=action` une par ligne, `#` pour commentaires.
 
 ---
 
-## Known issues (v0.3.1)
+## Known issues (v0.3.2)
 
 Sur un document LaTeX réel avec config utilisateur :
 - Réduction significative des faux positifs grâce à la configuration des commandes

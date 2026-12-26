@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] — 2026-12-26
+
+### Added
+- **LaTeX quick fixes** (Phase 4 of the LaTeX roadmap)
+  - « Ignorer la commande » code action: persist the enclosing command as
+    `ignore` in `latex_commands.txt`
+  - « Remplacer la commande par un dummy » code action: persist as `dummy`
+  - « Ignorer l'environnement » code action: persist in `latex_environments.txt`
+  - Offered on any diagnostic inside a LaTeX command or environment;
+    the innermost command/environment is detected (nested commands supported)
+  - Re-applying an action on the same command replaces the existing line
+    (upsert) instead of duplicating it; comments are preserved
+  - Open documents are re-checked immediately after the change
+- 19 new tests (96 total)
+
 ## [0.3.1] — 2026-12-24
 
 ### Fixed

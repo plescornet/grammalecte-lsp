@@ -4,7 +4,7 @@ French grammar and spelling checking for [Zed](https://zed.dev), powered by [Gra
 
 > **Disclaimer:** This is an independent, unofficial project. Its author has no affiliation with, endorsement from, or connection to the [Grammalecte](https://grammalecte.net) project or its authors.
 
-**Version 0.3.1** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
+**Version 0.3.2** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
 
 ## Features
 
@@ -266,6 +266,11 @@ Right-click on a diagnostic (or `Ctrl+.`):
 | **Remplacer par « ... »** | Apply a Grammalecte suggestion |
 | **Ajouter au dictionnaire** | Persist word to `~/.config/grammalecte/dictionary.txt` |
 | **Désactiver la règle** | Persist rule ID to `~/.config/grammalecte/disabled_rules.txt` |
+| **Ignorer la commande** (LaTeX) | Persist the enclosing command as `ignore` in `latex_commands.txt` |
+| **Remplacer la commande par un dummy** (LaTeX) | Persist the enclosing command as `dummy` |
+| **Ignorer l'environnement** (LaTeX) | Persist the enclosing environment as `ignore` in `latex_environments.txt` |
+
+The LaTeX actions detect the innermost command/environment containing the diagnostic (nested commands are supported) and re-check open documents immediately. Re-applying an action on the same command replaces the existing line in the file.
 
 ### External files (persistence)
 
@@ -333,10 +338,10 @@ cargo build --release --target wasm32-wasip2
 - **v0.2.0** — LaTeX support: character-by-character scraper, 642 command signatures + 11 environments from ltex-ls defaults, `ignore`/`dummy`/`default` actions, math & verbatim detection
 - **v0.3.0** — LaTeX user configuration: `latexCommands` / `latexEnvironments` settings + external files, user config overrides defaults, LaTeX-specific disabled rules
 - **v0.3.1** — CLI `--check` detects LaTeX files and matches LSP behavior (persistent config, `latexDisabledRules`)
+- **v0.3.2** — LaTeX quick fixes: "Ignore command" / "Replace with dummy" / "Ignore environment" code actions, persisted to the external files
 
 ### Next
 
-- **v0.3.2** — LaTeX quick fixes: "Ignore \command" / "Ignore environment" / "Replace with dummy" code actions, persisted to the external files
 - **v0.4.x** — Finishing touches: babel (`otherlanguage` blocks), beamer, tikz, minted/listings options
 - **v0.5.0** — Magic comments: `% grammalecte: disable` / `enable` / `disable-next-line` / `disable-file`, Markdown `<!-- grammalecte: disable -->`
 

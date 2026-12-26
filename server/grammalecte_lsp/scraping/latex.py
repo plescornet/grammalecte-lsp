@@ -17,6 +17,7 @@ not regex-based. This handles nesting and context correctly.
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
 from typing import Optional
 
 from .base import (
@@ -161,6 +162,26 @@ def _build_env_actions(
             env_actions[name] = _normalize_action(action)
 
     return env_actions
+
+
+@dataclass
+class LatexContext:
+    """LaTeX context at a document offset, used by quick fixes."""
+
+    command_name: Optional[str] = None
+    command_prototype: Optional[str] = None  # e.g. "\foo[]{}" (single backslash)
+    environment: Optional[str] = None
+
+
+_ARG_MARKERS = {"Brace": "{}", "Bracket": "[]", "Parenthesis": "()"}
+
+
+def _reconstruct_prototype(name: str, arg_types: list[str], has_star: bool) -> str:
+    """Rebuild a prototype string from its parsed parts."""
+    return (
+        "\\" + name + ("*" if has_star else "")
+        + "".join(_ARG_MARKERS[t] for t in arg_types)
+    )
 
 
 class LatexScraper(BaseScraper):
@@ -674,3 +695,231 @@ class LatexScraper(BaseScraper):
             replacement = dummy + " " * (length - len(dummy))
         for k in range(start, end):
             chars[k] = replacement[k - start]
+
+    # ------------------------------------------------------------------
+    # Context detection (for quick fixes)
+    # ------------------------------------------------------------------
+
+    def find_context(self, text: str, offset: int) -> LatexContext:
+        """Find the innermost command and environment containing `offset`.
+
+        Read-only scanner (the text is not modified). Used by code actions
+        to propose "ignore this command/environment" quick fixes.
+        """
+        chars = list(text)
+        n = len(chars)
+        ctx = LatexContext()
+        if offset < 0 or offset >= n:
+            return ctx
+
+        cmd_spans: list[tuple[int, int, str, str]] = []  # (start, end, name, prototype)
+        env_spans: list[tuple[int, int, str]] = []  # (start, end, env_name)
+        env_stack: list[tuple[str, int]] = []  # (env_name, begin_pos)
+
+        i = 0
+        while i < n:
+            c = chars[i]
+
+            # Comment: skip to end of line
+            if c == "%":
+                while i < n and chars[i] != "\n":
+                    i += 1
+                continue
+
+            if c == "\\" and i + 1 < n:
+                nxt = chars[i + 1]
+                if nxt in "%$&{}#_":
+                    i += 2
+                    continue
+                if nxt == "\\":
+                    i += 2
+                    continue
+                if nxt == "[":
+                    end = self._find_closing(chars, i + 2, n, "\\]")
+                    i = n if end <= 0 else end
+                    continue
+                if nxt == "(":
+                    end = self._find_closing(chars, i + 2, n, "\\)")
+                    i = n if end <= 0 else end
+                    continue
+                if nxt.isalpha() or nxt == "@":
+                    j = i + 1
+                    while j < n and (chars[j].isalpha() or chars[j] == "@"):
+                        j += 1
+                    name = "".join(chars[i + 1:j])
+                    has_star = j < n and chars[j] == "*"
+                    cmd_end = j + 1 if has_star else j
+
+                    if name in ("begin", "end"):
+                        pos = cmd_end
+                        while pos < n and chars[pos] in " \t\n\r":
+                            pos += 1
+                        if pos < n and chars[pos] == "{":
+                            brace_end = self._match_balanced(chars, pos, n, "{", "}")
+                            if brace_end > 0:
+                                env_name = "".join(chars[pos + 1:brace_end - 1])
+                                if name == "begin":
+                                    action = self._env_actions.get(env_name)
+                                    if (
+                                        env_name in MATH_ENVIRONMENTS
+                                        or env_name in VERBATIM_ENVIRONMENTS
+                                        or action == "Ignore"
+                                    ):
+                                        # Content is blanked by the scraper:
+                                        # skip it entirely, record the span.
+                                        end_pos = self._find_env_end(
+                                            chars, brace_end, n, env_name
+                                        )
+                                        env_spans.append((i, end_pos, env_name))
+                                        i = end_pos
+                                        continue
+                                    env_stack.append((env_name, i))
+                                elif env_stack:
+                                    for k in range(len(env_stack) - 1, -1, -1):
+                                        if env_stack[k][0] == env_name:
+                                            _, begin_pos = env_stack.pop(k)
+                                            env_spans.append(
+                                                (begin_pos, brace_end, env_name)
+                                            )
+                                            break
+                                i = brace_end
+                                continue
+                        i = cmd_end
+                        continue
+
+                    end, prototype = self._match_command_span(
+                        chars, cmd_end, n, name, has_star
+                    )
+                    cmd_spans.append((i, end, name, prototype))
+                    # Continue inside the arguments to detect nested commands
+                    i = cmd_end
+                    continue
+                i += 1
+                continue
+
+            if c == "$":
+                if i + 1 < n and chars[i + 1] == "$":
+                    end = self._find_closing(chars, i + 2, n, "$$")
+                else:
+                    end = self._find_inline_math_end(chars, i + 1, n)
+                i = n if end <= 0 else end
+                continue
+
+            i += 1
+
+        # Unclosed environments span to EOF
+        for env_name, begin_pos in env_stack:
+            env_spans.append((begin_pos, n, env_name))
+
+        # Innermost command containing the offset (latest start wins)
+        best_cmd: Optional[tuple[int, int, str, str]] = None
+        for start, end, name, prototype in cmd_spans:
+            if start <= offset < end:
+                if best_cmd is None or start > best_cmd[0]:
+                    best_cmd = (start, end, name, prototype)
+        if best_cmd is not None:
+            ctx.command_name = best_cmd[2]
+            ctx.command_prototype = best_cmd[3]
+
+        # Innermost environment containing the offset
+        best_env: Optional[tuple[int, int, str]] = None
+        for start, end, env_name in env_spans:
+            if start <= offset < end:
+                if best_env is None or start > best_env[0]:
+                    best_env = (start, end, env_name)
+        if best_env is not None:
+            ctx.environment = best_env[2]
+
+        return ctx
+
+    def _find_env_end(
+        self, chars: list[str], start: int, n: int, env_name: str
+    ) -> int:
+        """Find the position after the matching \\end{env_name}, or n.
+
+        Handles nesting of the same environment. Used to skip the content
+        of ignored environments during context detection.
+        """
+        depth = 1
+        pos = start
+        begin_marker = "\\begin{" + env_name + "}"
+        end_marker = "\\end{" + env_name + "}"
+        while pos < n:
+            if chars[pos] == "\\":
+                if "".join(chars[pos:pos + len(begin_marker)]) == begin_marker:
+                    depth += 1
+                    pos += len(begin_marker)
+                    continue
+                if "".join(chars[pos:pos + len(end_marker)]) == end_marker:
+                    depth -= 1
+                    pos += len(end_marker)
+                    if depth == 0:
+                        return pos
+                    continue
+                pos += 2
+                continue
+            pos += 1
+        return n
+
+    def _match_command_span(
+        self,
+        chars: list[str],
+        cmd_end: int,
+        n: int,
+        name: str,
+        has_star: bool,
+    ) -> tuple[int, str]:
+        """Return (end, prototype) for a command occurrence.
+
+        Known commands are matched against their signatures (like the
+        scraper does). Unknown commands fall back to greedy capture of
+        the following groups, stopping at blank lines.
+        """
+        if name in self._command_map:
+            best_end = -1
+            best_proto: Optional[str] = None
+            for arg_types, _action, _plural, _vowel, sig_star in self._command_map[name]:
+                if sig_star != has_star:
+                    continue
+                end = self._match_arguments(chars, cmd_end, n, arg_types)
+                if end is not None and end > best_end:
+                    best_end = end
+                    best_proto = _reconstruct_prototype(name, arg_types, has_star)
+            if best_end > -1 and best_proto is not None:
+                return best_end, best_proto
+
+        # Greedy capture of following argument groups
+        end = cmd_end
+        arg_types: list[str] = []
+        while True:
+            pos = end
+            newlines = 0
+            while pos < n:
+                if chars[pos] in " \t\r":
+                    pos += 1
+                elif chars[pos] == "\n":
+                    newlines += 1
+                    if newlines >= 2:
+                        break
+                    pos += 1
+                elif chars[pos] == "%":
+                    while pos < n and chars[pos] != "\n":
+                        pos += 1
+                else:
+                    break
+            if newlines >= 2:
+                break
+            if pos < n and chars[pos] in "{[(":
+                open_c = chars[pos]
+                close_c = {"{": "}", "[": "]", "(": ")"}[open_c]
+                bend = self._match_balanced(chars, pos, n, open_c, close_c)
+                if bend <= 0:
+                    break
+                arg_types.append(
+                    {"{": "Brace", "[": "Bracket", "(": "Parenthesis"}[open_c]
+                )
+                end = bend
+            else:
+                break
+
+        return end, _reconstruct_prototype(name, arg_types, has_star)
