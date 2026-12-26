@@ -54,7 +54,7 @@ class GrammalecteLanguageServer(LanguageServer):
     """LSP server for Grammalecte grammar checking."""
 
     def __init__(self) -> None:
-        super().__init__("grammalecte-lsp", "0.3.2")
+        super().__init__("grammalecte-lsp", "0.3.3")
         self.checker = GrammalecteChecker()
         self._scrapers: dict[str, PlainTextScraper | MarkdownScraper | LatexScraper] = {}
         self._debounce_timers: dict[str, threading.Timer] = {}
@@ -541,6 +541,20 @@ def did_change_configuration(params) -> None:
             server._check_document(uri, doc.source, doc.language_id)
 
 
+def _is_dictionary_word(word: str) -> bool:
+    """Check if a word can be added to the custom dictionary.
+
+    Allows letters, digits, apostrophes and hyphens (e.g. "MP2I",
+    "aujourd'hui", "arc-en-ciel") — but not multi-word spans or
+    punctuation-only ranges.
+    """
+    return (
+        bool(word)
+        and any(c.isalpha() for c in word)
+        and all(c.isalnum() or c in "'’-" for c in word)
+    )
+
+
 @server.feature("textDocument/codeAction")
 def code_action(params: CodeActionParams) -> list[CodeAction]:
     """Provide quick fixes from Grammalecte suggestions.
@@ -587,7 +601,7 @@ def code_action(params: CodeActionParams) -> list[CodeAction]:
                 start_offset = doc.offset_at_position(diagnostic.range.start)
                 end_offset = doc.offset_at_position(diagnostic.range.end)
                 word = doc.source[start_offset:end_offset]
-                if word and word.isalpha():
+                if _is_dictionary_word(word):
                     action = CodeAction(
                         title=f"Ajouter « {word} » au dictionnaire",
                         kind=CodeActionKind.QuickFix,

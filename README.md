@@ -4,7 +4,7 @@ French grammar and spelling checking for [Zed](https://zed.dev), powered by [Gra
 
 > **Disclaimer:** This is an independent, unofficial project. Its author has no affiliation with, endorsement from, or connection to the [Grammalecte](https://grammalecte.net) project or its authors.
 
-**Version 0.3.2** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
+**Version 0.3.3** — Plain text, Markdown & LaTeX support, with user-configurable LaTeX handling.
 
 ## Features
 
@@ -339,6 +339,7 @@ cargo build --release --target wasm32-wasip2
 - **v0.3.0** — LaTeX user configuration: `latexCommands` / `latexEnvironments` settings + external files, user config overrides defaults, LaTeX-specific disabled rules
 - **v0.3.1** — CLI `--check` detects LaTeX files and matches LSP behavior (persistent config, `latexDisabledRules`)
 - **v0.3.2** — LaTeX quick fixes: "Ignore command" / "Replace with dummy" / "Ignore environment" code actions, persisted to the external files
+- **v0.3.3** — "Add to dictionary" quick fix accepts words with digits, apostrophes and hyphens (e.g. MP2I)
 
 ### Next
 
